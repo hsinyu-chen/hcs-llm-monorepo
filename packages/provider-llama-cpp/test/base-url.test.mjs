@@ -59,7 +59,7 @@ describe('LlamaCppProvider base URL', () => {
         const provider = new LlamaCppProvider();
         const contents = [{ role: 'user', parts: [{ text: 'Hello' }] }];
         for await (const _ of provider.generateContentStream({ baseUrl: 'http://llama.test/v1/', modelId: 'm' }, contents, '', {})) { /* drain */ }
-        assert.deepEqual(fetchedUrls, ['http://llama.test/v1/chat/completions']);
+        assert.deepEqual(fetchedUrls, ['http://llama.test/props', 'http://llama.test/v1/chat/completions']);
     });
 
     it('shares one /props cache entry across spellings of the same server', async () => {

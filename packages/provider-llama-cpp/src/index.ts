@@ -32,6 +32,8 @@ interface PropsShape {
     sampling: LLMProbeSampling | null;
     /** Every llama-server /props response has `default_generation_settings`. */
     hasGenerationSettings: boolean;
+    /** `total_slots`; null when the server reports none. */
+    totalSlots: number | null;
 }
 
 const EMPTY_PROPS: PropsShape = {
@@ -40,8 +42,12 @@ const EMPTY_PROPS: PropsShape = {
     chatTemplate: null,
     chatTemplateCaps: null,
     sampling: null,
-    hasGenerationSettings: false
+    hasGenerationSettings: false,
+    totalSlots: null
 };
+
+/** The one slot the provider generates in, restores into and saves from. */
+const LLAMA_SLOT_ID = 0;
 
 const SAMPLING_PARAMS: [keyof LLMProbeSampling, string][] = [
     ['temperature', 'temperature'],
@@ -88,7 +94,9 @@ function parseProps(data: any): PropsShape {
         }
     }
 
-    return { modelAlias, contextSize, chatTemplate, chatTemplateCaps, sampling, hasGenerationSettings };
+    const totalSlots = Number.isInteger(data.total_slots) && data.total_slots > 0 ? data.total_slots as number : null;
+
+    return { modelAlias, contextSize, chatTemplate, chatTemplateCaps, sampling, hasGenerationSettings, totalSlots };
 }
 
 function toolSupportFromProps(props: PropsShape): { supportsNativeToolCalls: boolean; supportsParallelToolCalls: boolean } {
@@ -122,7 +130,7 @@ interface PropsCacheEntry {
 
 /** Time-to-live for /props cache entries. Two competing concerns:
  *    - Long enough to absorb the burst of callers (getAvailableModels,
- *      probeNativeToolSupport, probeParallelToolSupport, fetchModelAlias,
+ *      probeNativeToolSupport, probeParallelToolSupport, generateContentStream,
  *      agentContextInfo) at page-load and across rapid signal updates.
  *    - Short enough that a server-side model swap surfaces quickly so we
  *      don't keep showing stale chat_template_caps / contextSize / modelAlias
@@ -200,23 +208,29 @@ export class LlamaCppProvider implements LLMProvider {
      *  doFetchProps's catch returns empty and the cache resolves cleanly. */
     private static readonly PROPS_TIMEOUT_MS = 10_000;
 
-    /** /slots/0?action={save,restore,erase} timeout. Same hung-server
-     *  concern as /tokenize and /props — without this, post-gen slot save
-     *  in generateContentStream's finally never completes (async generator
-     *  hangs), getCache's restore probe hangs (caller can't decide miss),
-     *  eraseSlot's swallow blocks createCache / deleteCache. All three are
-     *  best-effort: timeout maps cleanly to the existing failure path
-     *  (console.warn + degrade). */
-    private static readonly SLOT_OP_TIMEOUT_MS = 10_000;
+    /** Cap on each slot restore and save inside a generation. At the cap the
+     *  provider stops waiting and carries on with the generation. */
+    private static readonly SLOT_SNAPSHOT_TIMEOUT_MS = 120_000;
+
+    /** The snapshot slot 0 holds, per normalized baseUrl; no key = unknown.
+     *  Static so every instance in the tab shares one record per server. */
+    private static slotHolds = new Map<string, string>();
+
+    /** Normalized baseUrls whose slot actions answered 501 (no `--slot-save-path`). */
+    private static slotSnapshotsUnsupported = new Set<string>();
 
     /** Force the next fetchProps for `baseUrl` (or all baseUrls if omitted) to
-     *  bypass the cache. Call this from UI affordances that imply the user
-     *  expects a fresh read — e.g. the "🔄 refresh from server" button. */
+     *  bypass the cache, and try slot snapshots on it again. Call this from UI
+     *  affordances that imply the user expects a fresh read — e.g. the
+     *  "🔄 refresh from server" button. */
     static invalidatePropsCache(baseUrl?: string): void {
         if (baseUrl === undefined) {
             LlamaCppProvider.propsCache.clear();
+            LlamaCppProvider.slotSnapshotsUnsupported.clear();
         } else {
-            LlamaCppProvider.propsCache.delete(LlamaCppProvider.normalizeBaseUrl(baseUrl));
+            const key = LlamaCppProvider.normalizeBaseUrl(baseUrl);
+            LlamaCppProvider.propsCache.delete(key);
+            LlamaCppProvider.slotSnapshotsUnsupported.delete(key);
         }
     }
 
@@ -246,7 +260,8 @@ export class LlamaCppProvider implements LLMProvider {
             minP: cleanStr(settings['minP']) as number | undefined,
             repetitionPenalty: cleanStr(settings['repetitionPenalty']) as number | undefined,
             enableThinking: (settings['enableThinking'] === undefined ? false : settings['enableThinking']) as boolean,
-            reasoningEffort: resolveLlamaReasoningEffort(settings['reasoningEffort'])
+            reasoningEffort: resolveLlamaReasoningEffort(settings['reasoningEffort']),
+            persistSlot: settings['enableCacheSlot'] !== false
         };
     }
 
@@ -423,7 +438,7 @@ export class LlamaCppProvider implements LLMProvider {
 
     private async fetchProps(baseUrl: string): Promise<PropsShape> {
         // In-flight dedup + short TTL. The page-load burst (getAvailableModels +
-        // both probes + fetchModelAlias + agentContextInfo) all hits within
+        // both probes + generateContentStream + agentContextInfo) all hits within
         // milliseconds, so without dedup we'd issue ~5 identical /props
         // requests per profile. With this cache, the first caller fetches and
         // every other caller awaits the same promise.
@@ -477,10 +492,6 @@ export class LlamaCppProvider implements LLMProvider {
         }
     }
 
-    private async fetchModelAlias(baseUrl: string): Promise<string | null> {
-        return (await this.fetchProps(baseUrl)).modelAlias;
-    }
-
     getDefaultModelId(): string {
         return 'local-model';
     }
@@ -495,10 +506,8 @@ export class LlamaCppProvider implements LLMProvider {
         const baseUrl = c.baseUrl;
         let modelId = c.modelId;
 
-        if (modelId === 'local-model' || !modelId) {
-            const alias = await this.fetchModelAlias(baseUrl);
-            if (alias) modelId = alias;
-        }
+        const props = await this.fetchProps(baseUrl);
+        if ((modelId === 'local-model' || !modelId) && props.modelAlias) modelId = props.modelAlias;
 
         const messages = this.toOpenAIMessages(systemInstruction, contents);
 
@@ -532,6 +541,8 @@ export class LlamaCppProvider implements LLMProvider {
             return_progress: true,
             cache_prompt: true,
             n_keep: n_keep,
+            // A single-slot server gets no id_slot: with it, llama-server no longer fills an empty slot from its RAM prompt cache.
+            ...(props.totalSlots !== null && props.totalSlots >= 2 ? { id_slot: LLAMA_SLOT_ID } : {}),
             ...(c.temperature != null ? { temperature: c.temperature } : {}),
             ...(c.frequencyPenalty != null ? { frequency_penalty: c.frequencyPenalty } : {}),
             ...(c.presencePenalty != null ? { presence_penalty: c.presencePenalty } : {}),
@@ -557,133 +568,155 @@ export class LlamaCppProvider implements LLMProvider {
             ...(thinkingEnabled ? { reasoning_budget_tokens: LLAMA_REASONING_BUDGETS[c.reasoningEffort] } : {})
         };
 
-        const saveAfterGen = typeof config.cachedContentName === 'string' && config.cachedContentName.length > 0;
+        let snapshotName = c.persistSlot
+            && typeof config.cachedContentName === 'string' && config.cachedContentName.length > 0
+            && !LlamaCppProvider.slotSnapshotsUnsupported.has(baseUrl)
+            ? config.cachedContentName
+            : undefined;
+
+        if (snapshotName !== undefined && LlamaCppProvider.slotHolds.get(baseUrl) !== snapshotName) {
+            if (await this.slotSnapshot('restore', baseUrl, snapshotName, config.signal) === 'unsupported') {
+                snapshotName = undefined;
+            }
+        }
+
+        LlamaCppProvider.slotHolds.delete(baseUrl);
+        const response = await fetch(`${baseUrl}/v1/chat/completions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(requestBody),
+            signal: config.signal
+        });
+
+        if (!response.ok) {
+            let errorMsg = `llama.cpp OAI error (${response.status})`;
+            try {
+                const body = await response.text();
+                console.error('LlamaCpp OAI Error Details:', body);
+                if (body) {
+                    try {
+                        const json = JSON.parse(body);
+                        errorMsg += `: ${json.error?.message || json.message || body}`;
+                    } catch {
+                        errorMsg += `: ${body}`;
+                    }
+                }
+            } catch {}
+            throw new Error(errorMsg);
+        }
+        if (!response.body) throw new Error('No response body');
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        const toolCallAcc: Record<number, LlamaCppToolCallAccumulator> = {};
 
         try {
-            const response = await fetch(`${baseUrl}/v1/chat/completions`, {
+            while (true) {
+                const { done, value } = await reader.read();
+                if (value) buffer += decoder.decode(value, { stream: true });
+                if (done && buffer.trim()) buffer += '\n';
+
+                const lines = buffer.split('\n');
+                buffer = lines.pop() || '';
+
+                for (const line of lines) {
+                    const trimmed = line.trim();
+                    if (!trimmed || trimmed === 'data: [DONE]' || !trimmed.startsWith('data: ')) continue;
+                    try {
+                        const data = JSON.parse(trimmed.slice(6));
+                        const delta = data.choices?.[0]?.delta;
+                        const finishReason = data.choices?.[0]?.finish_reason;
+                        if (delta?.content) yield { text: delta.content };
+                        if (delta?.reasoning_content) yield { text: delta.reasoning_content, thought: true };
+
+                        if (Array.isArray(delta?.tool_calls)) {
+                            for (const tc of delta.tool_calls) {
+                                const idx = tc.index ?? 0;
+                                const acc = toolCallAcc[idx] ??= { id: '', name: '', argsBuffer: '' };
+                                if (tc.id) acc.id = tc.id;
+                                if (tc.function?.name) acc.name = tc.function.name;
+                                if (tc.function?.arguments) acc.argsBuffer += tc.function.arguments;
+                            }
+                        }
+
+                        if (finishReason === 'tool_calls' || (finishReason && Object.keys(toolCallAcc).length > 0)) {
+                            for (const acc of Object.values(toolCallAcc)) {
+                                yield { functionCall: this.finalizeToolCall(acc) };
+                            }
+                            for (const k of Object.keys(toolCallAcc)) delete toolCallAcc[k as unknown as number];
+                        }
+
+                        if (data.usage || data.timings || data.prompt_progress) {
+                            const usage = data.usage;
+                            const timings = data.timings;
+                            const progress = data.prompt_progress;
+                            yield {
+                                usageMetadata: {
+                                    prompt: (timings?.prompt_n !== undefined
+                                        ? (timings.prompt_n + (timings.cache_n || 0))
+                                        : (usage?.prompt_tokens ?? progress?.total)) || 0,
+                                    candidates: (timings?.predicted_n ?? usage?.completion_tokens) || 0,
+                                    cached: (timings?.cache_n ?? usage?.prompt_tokens_details?.cached_tokens ?? progress?.cache) || 0,
+                                    promptSpeed: timings?.prompt_per_second ?? (progress?.time_ms ? (progress.processed / (progress.time_ms / 1000)) : undefined),
+                                    completionSpeed: timings?.predicted_per_second,
+                                    promptProgress: progress && progress.total > 0 ? (progress.processed / progress.total) : undefined,
+                                    promptTotal: progress?.total,
+                                    promptProcessed: progress?.processed,
+                                    promptCache: progress?.cache
+                                }
+                            };
+                        }
+                    } catch {}
+                }
+                if (done) break;
+            }
+
+            // Flush any remaining tool_calls if the stream ended without a finish_reason event.
+            for (const acc of Object.values(toolCallAcc)) {
+                yield { functionCall: this.finalizeToolCall(acc) };
+            }
+        } finally { reader.releaseLock(); }
+
+        if (snapshotName === undefined) return;
+        // No await between the abort check and the record: the request pool lets the next
+        // generation start as soon as the caller aborts, and a record set after that would skip its restore.
+        if (config.signal?.aborted) return;
+        LlamaCppProvider.slotHolds.set(baseUrl, snapshotName);
+        await this.slotSnapshot('save', baseUrl, snapshotName, config.signal);
+    }
+
+    /** POSTs a slot 0 restore or save. Never throws: a failure, timeout or abort warns and reports
+     *  'failed', and a 501 marks the server as having no snapshots. */
+    private async slotSnapshot(
+        action: 'save' | 'restore',
+        baseUrl: string,
+        filename: string,
+        signal?: AbortSignal
+    ): Promise<'ok' | 'failed' | 'unsupported'> {
+        const timeoutMs = LlamaCppProvider.SLOT_SNAPSHOT_TIMEOUT_MS;
+        try {
+            const res = await this.fetchWithTimeout(`${baseUrl}/slots/${LLAMA_SLOT_ID}?action=${action}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(requestBody),
-                signal: config.signal
+                body: JSON.stringify({ filename })
+            }, {
+                timeoutMs,
+                signal,
+                onTimeoutError: () => new Error(`Slot ${action} timed out after ${timeoutMs}ms`)
             });
-
-            if (!response.ok) {
-                let errorMsg = `llama.cpp OAI error (${response.status})`;
-                try {
-                    const body = await response.text();
-                    console.error('LlamaCpp OAI Error Details:', body);
-                    if (body) {
-                        try {
-                            const json = JSON.parse(body);
-                            errorMsg += `: ${json.error?.message || json.message || body}`;
-                        } catch {
-                            errorMsg += `: ${body}`;
-                        }
-                    }
-                } catch {}
-                throw new Error(errorMsg);
+            if (res.ok) return 'ok';
+            if (res.status === 501) {
+                LlamaCppProvider.slotSnapshotsUnsupported.add(baseUrl);
+                console.warn(`[LlamaCpp] ${baseUrl} answered 501 to a slot ${action}: llama-server was started without --slot-save-path, so slot snapshots are off for this server.`);
+                return 'unsupported';
             }
-            if (!response.body) throw new Error('No response body');
-
-            const reader = response.body.getReader();
-            const decoder = new TextDecoder();
-            let buffer = '';
-            const toolCallAcc: Record<number, LlamaCppToolCallAccumulator> = {};
-
-            try {
-                while (true) {
-                    const { done, value } = await reader.read();
-                    if (value) buffer += decoder.decode(value, { stream: true });
-                    if (done && buffer.trim()) buffer += '\n';
-
-                    const lines = buffer.split('\n');
-                    buffer = lines.pop() || '';
-
-                    for (const line of lines) {
-                        const trimmed = line.trim();
-                        if (!trimmed || trimmed === 'data: [DONE]' || !trimmed.startsWith('data: ')) continue;
-                        try {
-                            const data = JSON.parse(trimmed.slice(6));
-                            const delta = data.choices?.[0]?.delta;
-                            const finishReason = data.choices?.[0]?.finish_reason;
-                            if (delta?.content) yield { text: delta.content };
-                            if (delta?.reasoning_content) yield { text: delta.reasoning_content, thought: true };
-
-                            if (Array.isArray(delta?.tool_calls)) {
-                                for (const tc of delta.tool_calls) {
-                                    const idx = tc.index ?? 0;
-                                    const acc = toolCallAcc[idx] ??= { id: '', name: '', argsBuffer: '' };
-                                    if (tc.id) acc.id = tc.id;
-                                    if (tc.function?.name) acc.name = tc.function.name;
-                                    if (tc.function?.arguments) acc.argsBuffer += tc.function.arguments;
-                                }
-                            }
-
-                            if (finishReason === 'tool_calls' || (finishReason && Object.keys(toolCallAcc).length > 0)) {
-                                for (const acc of Object.values(toolCallAcc)) {
-                                    yield { functionCall: this.finalizeToolCall(acc) };
-                                }
-                                for (const k of Object.keys(toolCallAcc)) delete toolCallAcc[k as unknown as number];
-                            }
-
-                            if (data.usage || data.timings || data.prompt_progress) {
-                                const usage = data.usage;
-                                const timings = data.timings;
-                                const progress = data.prompt_progress;
-                                yield {
-                                    usageMetadata: {
-                                        prompt: (timings?.prompt_n !== undefined
-                                            ? (timings.prompt_n + (timings.cache_n || 0))
-                                            : (usage?.prompt_tokens ?? progress?.total)) || 0,
-                                        candidates: (timings?.predicted_n ?? usage?.completion_tokens) || 0,
-                                        cached: (timings?.cache_n ?? usage?.prompt_tokens_details?.cached_tokens ?? progress?.cache) || 0,
-                                        promptSpeed: timings?.prompt_per_second ?? (progress?.time_ms ? (progress.processed / (progress.time_ms / 1000)) : undefined),
-                                        completionSpeed: timings?.predicted_per_second,
-                                        promptProgress: progress && progress.total > 0 ? (progress.processed / progress.total) : undefined,
-                                        promptTotal: progress?.total,
-                                        promptProcessed: progress?.processed,
-                                        promptCache: progress?.cache
-                                    }
-                                };
-                            }
-                        } catch {}
-                    }
-                    if (done) break;
-                }
-
-                // Flush any remaining tool_calls if the stream ended without a finish_reason event.
-                for (const acc of Object.values(toolCallAcc)) {
-                    yield { functionCall: this.finalizeToolCall(acc) };
-                }
-            } finally { reader.releaseLock(); }
-        } finally {
-            // Post-gen slot save: if the caller tagged this generation with a
-            // cachedContentName, persist slot 0's KV to that filename so the next
-            // session can restore it and skip PP. Stateless: no pending-save map,
-            // no hash tracking — the caller's presence of cachedContentName IS the
-            // signal. Each turn with the same name overwrites the .bin with the
-            // latest accumulated KV, so restores always resume at the newest state.
-            if (saveAfterGen && !config.signal?.aborted) {
-                try {
-                    // Timeout so a hung llama-server doesn't trap this
-                    // generator's finally block forever — the stream needs to
-                    // close even if the post-gen slot save can't reach the
-                    // server.
-                    const saveRes = await this.fetchWithTimeout(`${baseUrl}/slots/0?action=save`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ filename: config.cachedContentName })
-                    }, {
-                        timeoutMs: LlamaCppProvider.SLOT_OP_TIMEOUT_MS,
-                        onTimeoutError: () => new Error(`Slot save timed out after ${LlamaCppProvider.SLOT_OP_TIMEOUT_MS}ms`)
-                    });
-                    if (!saveRes.ok) {
-                        console.warn(`[LlamaCpp] Slot save failed (${saveRes.status}): ${await saveRes.text()}`);
-                    }
-                } catch (e) {
-                    console.warn('[LlamaCpp] Post-gen slot save threw:', e);
-                }
-            }
+            const reason = await res.text().catch(() => '');
+            console.warn(`[LlamaCpp] Slot ${action} of ${filename} failed (${res.status})${reason ? `: ${reason}` : ''}`);
+            return 'failed';
+        } catch (e) {
+            console.warn(`[LlamaCpp] Slot ${action} of ${filename} failed:`, e);
+            return 'failed';
         }
     }
 
@@ -771,30 +804,15 @@ export class LlamaCppProvider implements LLMProvider {
     }
 
     // =========================================================================
-    // Context Caching — mapped onto llama.cpp slot save/restore.
-    // Implementation contract (differs from server-side providers like Gemini):
-    //   - createCache():     erases slot 0 and mints a deterministic filename.
-    //                        The .bin does NOT exist until the first generation
-    //                        with this name as cachedContentName completes
-    //                        (post-gen save writes it). Caller calling getCache()
-    //                        between createCache() and the first generate will
-    //                        get null — this is eventual-consistency by design,
-    //                        since saving a synthetic priming request produced
-    //                        token sequences that didn't prefix-match real requests.
-    //   - getCache(name):    POSTs /slots/0?action=restore. On 200, slot 0 is
-    //                        loaded with the .bin's KV — the NEXT generateContentStream
-    //                        will prefix-match against it. On failure, returns null.
-    //   - updateCacheTTL:    no-op (slots have no server-side TTL); returns a stub
-    //                        with a far-future expireTime so countdown UIs display
-    //                        "persistent" rather than decaying to zero.
-    //   - deleteCache(name): POSTs /slots/0?action=erase. NOTE: llama.cpp server
-    //                        exposes no file-delete API, so the .bin on disk is
-    //                        NOT removed. If the same name is createCache()d again
-    //                        later, post-gen save overwrites it.
-    //   - deleteAllCaches:   same as deleteCache (single-slot model); returns 1.
-    // Filename strategy: stable per (baseUrl, modelId) — no content hash. One
-    // .bin per server+model combo, always overwritten in place. This avoids
-    // orphan accumulation; staleness detection is the caller's responsibility.
+    // Context caching maps onto llama.cpp slot snapshots:
+    //   - One snapshot file per (server, model), named by deriveSlotFilename and
+    //     overwritten in place by every save.
+    //   - Restore and save happen only inside a generation that carries
+    //     cachedContentName (generateContentStream): slot 0 is restored when
+    //     slotHolds names another snapshot, and saved after the stream ends.
+    //   - createCache, getCache, deleteCache and deleteAllCaches stay offline and
+    //     only clear slotHolds, so the next generation restores its snapshot.
+    //   - llama-server has no API to delete a snapshot file.
     // =========================================================================
 
     private deriveSlotFilename(baseUrl: string, modelId: string): string {
@@ -811,17 +829,6 @@ export class LlamaCppProvider implements LLMProvider {
         return Date.now() + 365 * 24 * 3600 * 1000;
     }
 
-    private async eraseSlot(baseUrl: string): Promise<void> {
-        try {
-            await this.fetchWithTimeout(`${baseUrl}/slots/0?action=erase`, { method: 'POST' }, {
-                timeoutMs: LlamaCppProvider.SLOT_OP_TIMEOUT_MS,
-                onTimeoutError: () => new Error(`Slot erase timed out after ${LlamaCppProvider.SLOT_OP_TIMEOUT_MS}ms`)
-            });
-        } catch (e) {
-            console.warn('[LlamaCpp] Slot erase failed:', e);
-        }
-    }
-
     async createCache(
         config: LLMProviderConfig,
         modelId: string,
@@ -831,7 +838,7 @@ export class LlamaCppProvider implements LLMProvider {
     ): Promise<LLMCacheInfo | null> {
         const { baseUrl } = this.extractConfig(config);
         const filename = this.deriveSlotFilename(baseUrl, modelId);
-        await this.eraseSlot(baseUrl);
+        LlamaCppProvider.slotHolds.delete(baseUrl);
         return {
             name: filename,
             displayName: filename,
@@ -844,30 +851,15 @@ export class LlamaCppProvider implements LLMProvider {
 
     async getCache(config: LLMProviderConfig, name: string): Promise<LLMCacheInfo | null> {
         const { baseUrl, modelId } = this.extractConfig(config);
-        try {
-            const res = await this.fetchWithTimeout(`${baseUrl}/slots/0?action=restore`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ filename: name })
-            }, {
-                timeoutMs: LlamaCppProvider.SLOT_OP_TIMEOUT_MS,
-                onTimeoutError: () => new Error(`Slot restore timed out after ${LlamaCppProvider.SLOT_OP_TIMEOUT_MS}ms`)
-            });
-            if (!res.ok) return null;
-            const data = await res.json().catch(() => ({}));
-            const restored = data?.n_restored ?? data?.tokens_restored ?? 0;
-            return {
-                name,
-                displayName: name,
-                model: modelId,
-                createTime: undefined,
-                expireTime: this.farFutureExpire(),
-                usageMetadata: { totalTokenCount: restored }
-            };
-        } catch (e) {
-            console.warn('[LlamaCpp] getCache restore failed:', e);
-            return null;
-        }
+        LlamaCppProvider.slotHolds.delete(baseUrl);
+        return {
+            name,
+            displayName: name,
+            model: modelId,
+            createTime: undefined,
+            expireTime: this.farFutureExpire(),
+            usageMetadata: undefined
+        };
     }
 
     async updateCacheTTL(
@@ -887,42 +879,43 @@ export class LlamaCppProvider implements LLMProvider {
 
     async deleteCache(config: LLMProviderConfig, _name: string): Promise<void> {
         const { baseUrl } = this.extractConfig(config);
-        await this.eraseSlot(baseUrl);
+        LlamaCppProvider.slotHolds.delete(baseUrl);
     }
 
     async deleteAllCaches(config: LLMProviderConfig): Promise<number> {
         const { baseUrl } = this.extractConfig(config);
-        await this.eraseSlot(baseUrl);
-        return 1;
+        LlamaCppProvider.slotHolds.delete(baseUrl);
+        return 0;
     }
 
     /**
-     * Wraps `fetch` with an abort-on-timeout timer. Five sites in this file
-     * share the same hung-llama-server failure mode and need the same
-     * AbortController + setTimeout + clearTimeout boilerplate; centralizing
-     * it here keeps the timeout discipline consistent.
+     * Wraps `fetch` with an abort-on-timeout timer, shared by the /props,
+     * /tokenize and slot snapshot requests against a possibly hung llama-server.
      *
-     * Two abort modes:
-     *   - When `ac` is omitted, the helper owns a fresh AbortController.
-     *     Timeout aborts only this fetch.
-     *   - When `ac` is provided (tokenizeOnce's burst-shared controller),
-     *     the helper uses it directly. Timeout aborts the shared AC, which
-     *     cascades to every chained peer via their `signal.aborted` checks.
+     * Abort sources:
+     *   - The timer aborts `ac`: a fresh AbortController, or the one passed in
+     *     (tokenizeOnce's burst-shared controller, whose abort reaches every
+     *     chained peer through their `signal.aborted` checks).
+     *   - `signal` (the generation's stop signal) aborts `ac` too, at once when
+     *     it is already aborted on entry.
      *
-     * `onTimeoutError` lets callers pick the abort reason so log lines /
-     * thrown errors stay endpoint-specific.
+     * `onTimeoutError` picks the abort reason so log lines / thrown errors
+     * stay endpoint-specific.
      *
-     * The timer is cleared as soon as `fetch` resolves (or rejects),
-     * meaning the timeout covers the connection + headers but not the
-     * subsequent body read. Body reads here are small JSON / empty so
-     * extending the timer over them isn't worth the complexity.
+     * The timer and the `signal` link end as soon as `fetch` resolves (or
+     * rejects): they cover the connection and headers, not the body read,
+     * which is small JSON or empty here.
      */
     private async fetchWithTimeout(
         url: string,
         init: RequestInit,
-        opts: { timeoutMs: number; ac?: AbortController; onTimeoutError?: () => Error }
+        opts: { timeoutMs: number; ac?: AbortController; signal?: AbortSignal; onTimeoutError?: () => Error }
     ): Promise<Response> {
         const ac = opts.ac ?? new AbortController();
+        const { signal } = opts;
+        const onAbort = () => ac.abort(signal?.reason);
+        if (signal?.aborted) onAbort();
+        else signal?.addEventListener('abort', onAbort, { once: true });
         const timer = setTimeout(
             () => ac.abort(opts.onTimeoutError?.() ?? new Error(`Fetch timed out after ${opts.timeoutMs}ms`)),
             opts.timeoutMs
@@ -931,6 +924,7 @@ export class LlamaCppProvider implements LLMProvider {
             return await fetch(url, { ...init, signal: ac.signal });
         } finally {
             clearTimeout(timer);
+            signal?.removeEventListener('abort', onAbort);
         }
     }
 

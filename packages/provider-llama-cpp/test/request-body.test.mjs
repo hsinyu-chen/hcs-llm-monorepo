@@ -13,16 +13,18 @@ const SSE = [
 
 let originalFetch;
 let chatBodies = [];
+let respondProps;
 
 beforeEach(() => {
     originalFetch = globalThis.fetch;
+    respondProps = () => Response.json({ model_alias: 'props-model' });
     globalThis.fetch = async (input, init = {}) => {
         const url = String(input);
         if (url.endsWith('/chat/completions')) {
             chatBodies.push(JSON.parse(init.body));
             return new Response(SSE, { headers: { 'Content-Type': 'text/event-stream' } });
         }
-        if (url.endsWith('/props')) return Response.json({ model_alias: 'props-model' });
+        if (url.endsWith('/props')) return respondProps();
         if (url.endsWith('/tokenize')) return Response.json({ tokens: [1, 2, 3] });
         if (url.includes('/slots')) return Response.json({});
         throw new Error(`Unexpected fetch: ${url}`);
@@ -151,6 +153,28 @@ describe('LlamaCppProvider request body', () => {
                 schema: { type: 'object', properties: { a: { type: 'string' } }, additionalProperties: false, required: ['a'] }
             }
         });
+    });
+
+    it('sends no id_slot to a server with one slot', async () => {
+        respondProps = () => Response.json({ total_slots: 1 });
+        const { body } = await generate();
+        assert.equal('id_slot' in body, false);
+    });
+
+    it('pins slot 0 with id_slot on a server with several slots', async () => {
+        respondProps = () => Response.json({ total_slots: 4 });
+        const { body } = await generate();
+        assert.equal(body.id_slot, 0);
+    });
+
+    it('sends no id_slot when /props fails', async (t) => {
+        t.mock.method(console, 'warn', () => {});
+        for (const fail of [() => new Response('boom', { status: 500 }), () => { throw new TypeError('fetch failed'); }]) {
+            LlamaCppProvider.invalidatePropsCache();
+            respondProps = fail;
+            const { body } = await generate();
+            assert.equal('id_slot' in body, false);
+        }
     });
 
     it('yields the streamed text and usage', async () => {

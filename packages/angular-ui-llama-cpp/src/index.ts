@@ -131,8 +131,9 @@ import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort 
 
       <div class="advanced-divider">PROMPT CACHE (SLOT SAVE)</div>
       <div class="form-group-toggle">
-          <label title="Persist slot KV to .bin on disk via /slots/0?action=save so the next session can restore and skip prompt processing. Requires starting llama-server with --slot-save-path <dir>.">Persist Slot to Disk:</label>
-          <input type="checkbox" [(ngModel)]="config.settings.additionalSettings!['enableCacheSlot']" (ngModelChange)="configChanged.emit()">
+          <label title="On: after each generation that uses the prompt cache, the slot is saved to disk, and it is restored before that cache is used again. Requires starting llama-server with --slot-save-path <dir>; each saved file is as large as the conversation's state. Off: nothing is saved or restored; after another request has used the slot, switching back relies on the server's own RAM prompt cache.">Persist Slot to Disk:</label>
+          <input type="checkbox" [ngModel]="config.settings.additionalSettings!['enableCacheSlot'] !== false"
+                 (ngModelChange)="config.settings.additionalSettings!['enableCacheSlot'] = $event; configChanged.emit()">
       </div>
     </div>
   `

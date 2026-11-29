@@ -27,7 +27,7 @@ export interface OpenAIModelPreset {
     id: string;
     name: string;
     contextSize: number;
-    /** api.openai.com short-context rates per 1M tokens; the provider bills the rates the profile sets. */
+    /** api.openai.com short-context rates per 1M tokens. */
     listPrice: Required<Omit<LLMPricingRates, 'cacheStorage'>>;
 }
 

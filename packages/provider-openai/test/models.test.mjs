@@ -39,7 +39,8 @@ describe('OpenAIProvider model list', () => {
     });
 
     it('lists the default model', () => {
-        assert.ok(OPENAI_MODEL_PRESETS.some(p => p.id === DEFAULT_OPENAI_MODEL_ID));
+        const models = new OpenAIProvider().getAvailableModels({ baseUrl: BASE_URL });
+        assert.ok(models.some(m => m.id === DEFAULT_OPENAI_MODEL_ID));
     });
 
     it('rates a preset at the profile prices, not its list price', () => {

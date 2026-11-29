@@ -164,6 +164,12 @@ export class GeminiProvider implements LLMProvider {
                 cacheStorage: 1.00
             })
         };
+        const budgets25 = {
+            minimal: 1024,
+            low: 4096,
+            medium: 12288,
+            high: 24576
+        };
         const models: LLMModelDefinition[] = [
             {
                 id: 'gemini-3.8-flash',
@@ -213,18 +219,21 @@ export class GeminiProvider implements LLMProvider {
                     cacheStorage: 1.00
                 })
             },
-            { ...flashLite35, id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash (routed to Gemini 3.5 Flash-Lite)' },
+            {
+                // Routed to gemini-3.5-flash-lite from 2026-12-01; until then the endpoint rejects thinkingLevel for this id.
+                id: 'gemini-2.5-flash',
+                name: 'Gemini 2.5 Flash (routed to Gemini 3.5 Flash-Lite)',
+                contextSize,
+                supportsThinking: true,
+                thinkingBudgetLevelMapping: budgets25,
+                getRates: flashLite35.getRates
+            },
             {
                 id: 'gemini-2.5-flash-lite',
                 name: 'Gemini 2.5 Flash-Lite',
                 contextSize,
                 supportsThinking: true,
-                thinkingBudgetLevelMapping: {
-                    minimal: 1024,
-                    low: 4096,
-                    medium: 12288,
-                    high: 24576
-                },
+                thinkingBudgetLevelMapping: budgets25,
                 getRates: () => ({
                     input: 0.10,
                     output: 0.40,

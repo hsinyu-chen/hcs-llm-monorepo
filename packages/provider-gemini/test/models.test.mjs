@@ -62,13 +62,17 @@ describe('GeminiProvider model list', () => {
         assert.ok(models().some(m => m.id === DEFAULT_GEMINI_MODEL_ID));
     });
 
-    it('defines gemini-2.5-flash with the levels and rates of gemini-3.5-flash-lite', () => {
+    it('defines gemini-2.5-flash with the budgets of gemini-2.5-flash-lite and the rates of gemini-3.5-flash-lite', () => {
         const list = models();
         const legacy = list.find(m => m.id === 'gemini-2.5-flash');
-        const target = list.find(m => m.id === 'gemini-3.5-flash-lite');
-        assert.deepEqual(legacy.allowedThinkingLevels, target.allowedThinkingLevels);
-        assert.equal(legacy.thinkingBudgetLevelMapping, undefined);
-        assert.deepEqual(legacy.getRates(), target.getRates());
+        assert.equal(legacy.allowedThinkingLevels, undefined);
+        assert.deepEqual(legacy.thinkingBudgetLevelMapping, list.find(m => m.id === 'gemini-2.5-flash-lite').thinkingBudgetLevelMapping);
+        assert.deepEqual(legacy.getRates(), list.find(m => m.id === 'gemini-3.5-flash-lite').getRates());
+    });
+
+    it('sends gemini-2.5-flash a thinking budget, not a level', async () => {
+        assert.deepEqual(await thinkingConfig('gemini-2.5-flash', 'low'), { includeThoughts: true, thinkingBudget: 4096 });
+        assert.deepEqual(await thinkingConfig('gemini-2.5-flash'), { includeThoughts: true });
     });
 });
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { GeminiProvider } from '../dist/index.js';
-import { EXPECTED, RAW, SCHEMA, STAND_IN } from './fixtures.mjs';
+import { EXPECTED, RAW, SCHEMA, STAND_IN, TOOL } from './fixtures.mjs';
 
 const STREAM_PATH = ':streamGenerateContent';
 const PROVIDER_CONFIG = { apiKey: 'test-key', modelId: 'test-model' };
@@ -177,5 +177,40 @@ describe('GeminiProvider empty enum values', () => {
             }
         }, err => err === failure);
         assert.equal(textOf(chunks), '{"blank": "');
+    });
+});
+
+describe('GeminiProvider empty enum values in tool parameters', () => {
+    const toolStandIn = `${STAND_IN}1`;
+
+    it('sends tools without an empty enum value as before', async () => {
+        const tool = { name: 'look', description: 'Looks.', parameters: { type: 'object', properties: { side: { type: 'string', enum: ['left'] } } } };
+        const expectedBody = await bodyFromSendMessageStream({ tools: [tool] });
+        const { body } = await generate({ tools: [tool] });
+        assert.deepEqual(body, expectedBody);
+    });
+
+    it('sends the stand-in in the parameters, leaves the declaration untouched and restores the call args', async () => {
+        const before = structuredClone(TOOL);
+        respond = () => sseResponse(candidateResponse([
+            { functionCall: { name: TOOL.name, args: { finish: toolStandIn, note: toolStandIn, layers: [toolStandIn, 'base'] } } }
+        ], 'STOP'));
+        const { body, chunks } = await generate({ tools: [TOOL] });
+        const sent = body.tools[0].functionDeclarations[0].parameters;
+        assert.deepEqual(sent.properties.finish.enum, [toolStandIn, 'matte', STAND_IN]);
+        assert.deepEqual(TOOL, before);
+        assert.deepEqual(chunks[0].functionCall, { name: TOOL.name, args: { finish: '', note: toolStandIn, layers: ['', 'base'] } });
+    });
+
+    it('restores the response text and the call args each by its own stand-in', async () => {
+        respond = () => sseResponse(candidateResponse([
+            { text: String.raw`{"blank": "\"\""}` },
+            { functionCall: { name: TOOL.name, args: { finish: STAND_IN, layers: [toolStandIn] } } }
+        ], 'STOP'));
+        const { body, chunks } = await generate({ responseSchema: SCHEMA, tools: [TOOL] });
+        assert.deepEqual(body.generationConfig.responseSchema.properties.blank.enum, [STAND_IN]);
+        assert.deepEqual(body.tools[0].functionDeclarations[0].parameters.properties.finish.enum, [toolStandIn, 'matte', STAND_IN]);
+        assert.equal(textOf(chunks), '{"blank": ""}');
+        assert.deepEqual(chunks[1].functionCall.args, { finish: STAND_IN, layers: [''] });
     });
 });

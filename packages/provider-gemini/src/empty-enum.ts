@@ -1,4 +1,4 @@
-import { LLMStreamChunk } from '@hcs/llm-core';
+import { LLMFunctionDeclaration, LLMStreamChunk } from '@hcs/llm-core';
 
 interface SchemaNode {
     readonly enum?: unknown;
@@ -18,6 +18,18 @@ export interface EmptyEnumRewrite {
     readonly schema: object;
     /** Absent when the schema has no empty enum value and is sent as is. */
     readonly plan?: EmptyEnumPlan;
+}
+
+export interface ToolParametersPlan {
+    /** The caller's parameter schema, which the plan's nodes belong to. */
+    readonly parameters: object;
+    readonly plan: EmptyEnumPlan;
+}
+
+export interface ToolParametersRewrite {
+    readonly tools: LLMFunctionDeclaration[];
+    /** Keyed by tool name; only tools whose parameters were rewritten. */
+    readonly plans: ReadonlyMap<string, ToolParametersPlan>;
 }
 
 const STAND_IN = '""';
@@ -62,6 +74,36 @@ function withAnyOfBranches(nodes: Iterable<SchemaNode>): SchemaNode[] {
     return [...seen];
 }
 
+function rootCandidates(schema: object): SchemaNode[] {
+    return isNode(schema) ? withAnyOfBranches([schema]) : [];
+}
+
+function itemCandidates(candidates: readonly SchemaNode[]): SchemaNode[] {
+    return withAnyOfBranches(candidates.flatMap(itemsNodes));
+}
+
+function memberCandidates(candidates: readonly SchemaNode[], key: string): SchemaNode[] {
+    return withAnyOfBranches(candidates.flatMap(node => propertyNodesForKey(node, key)));
+}
+
+function isRewrittenPosition(candidates: readonly SchemaNode[], plan: EmptyEnumPlan): boolean {
+    return candidates.some(node => plan.rewritten.has(node));
+}
+
+/** Maps every value, returning the record itself when no value changes. */
+function mapRecord(record: SchemaNode, map: (value: unknown, key: string) => unknown): SchemaNode {
+    const entries = Object.entries(record);
+    const mapped = entries.map(([key, value]) => [key, map(value, key)] as const);
+    // Object.fromEntries defines own data properties, so a key named `__proto__` stays a key.
+    return mapped.some(([, value], i) => value !== entries[i][1]) ? Object.fromEntries(mapped) : record;
+}
+
+/** Maps every element, returning the array itself when no element changes. */
+function mapArray(values: readonly unknown[], map: (value: unknown) => unknown): readonly unknown[] {
+    const mapped = values.map(map);
+    return mapped.some((value, i) => value !== values[i]) ? mapped : values;
+}
+
 function pickStandIn(enumValues: ReadonlySet<unknown>): string {
     let standIn = STAND_IN;
     for (let n = 1; enumValues.has(standIn); n++) standIn = STAND_IN + n;
@@ -77,20 +119,18 @@ function rebuild(node: SchemaNode, plan: EmptyEnumPlan, memo: Map<SchemaNode, Sc
         const values: unknown[] = node.enum;
         changes['enum'] = values.map(value => value === EMPTY_VALUE ? plan.standIn : value);
     }
+    const rebuildChild = (child: unknown): unknown => isNode(child) ? rebuild(child, plan, memo) : child;
     if (isNode(node.properties)) {
-        const entries = Object.entries(node.properties);
-        const rebuilt = entries.map(([key, value]) => [key, isNode(value) ? rebuild(value, plan, memo) : value] as const);
-        // Object.fromEntries defines own data properties, so a property named `__proto__` stays a property.
-        if (rebuilt.some(([, value], i) => value !== entries[i][1])) changes['properties'] = Object.fromEntries(rebuilt);
+        const properties = mapRecord(node.properties, rebuildChild);
+        if (properties !== node.properties) changes['properties'] = properties;
     }
     if (isNode(node.items)) {
         const items = rebuild(node.items, plan, memo);
         if (items !== node.items) changes['items'] = items;
     }
     if (Array.isArray(node.anyOf)) {
-        const branches: unknown[] = node.anyOf;
-        const rebuilt = branches.map(branch => isNode(branch) ? rebuild(branch, plan, memo) : branch);
-        if (rebuilt.some((branch, i) => branch !== branches[i])) changes['anyOf'] = rebuilt;
+        const anyOf = mapArray(node.anyOf, rebuildChild);
+        if (anyOf !== node.anyOf) changes['anyOf'] = anyOf;
     }
 
     const result = Object.keys(changes).length ? { ...node, ...changes } : node;
@@ -124,6 +164,18 @@ export function rewriteEmptyEnums(schema: object): EmptyEnumRewrite {
     if (rewritten.size === 0) return { schema };
     const plan: EmptyEnumPlan = { standIn: pickStandIn(enumValues), rewritten };
     return { schema: rebuild(schema, plan, new Map()), plan };
+}
+
+/** Rewrites each tool's parameter schema on its own, so every tool has its own stand-in. */
+export function rewriteToolParameters(tools: readonly LLMFunctionDeclaration[]): ToolParametersRewrite {
+    const plans = new Map<string, ToolParametersPlan>();
+    const rewrittenTools = tools.map(tool => {
+        const { schema, plan } = rewriteEmptyEnums(tool.parameters);
+        if (!plan) return tool;
+        plans.set(tool.name, { parameters: tool.parameters, plan });
+        return { ...tool, parameters: schema };
+    });
+    return { tools: rewrittenTools, plans };
 }
 
 type LexState =
@@ -166,7 +218,7 @@ export class EmptyEnumRestorer {
     private literalRest = '';
 
     constructor(schema: object, private readonly plan: EmptyEnumPlan) {
-        this.rootCandidates = isNode(schema) ? withAnyOfBranches([schema]) : [];
+        this.rootCandidates = rootCandidates(schema);
     }
 
     /** Characters of raw text held back while they may still be a stand-in. */
@@ -254,10 +306,10 @@ export class EmptyEnumRestorer {
             this.stack.push({ kind: 'object', candidates, childCandidates: [] });
             this.state = 'keyOrClose';
         } else if (c === '[') {
-            this.stack.push({ kind: 'array', candidates, childCandidates: withAnyOfBranches(candidates.flatMap(itemsNodes)) });
+            this.stack.push({ kind: 'array', candidates, childCandidates: itemCandidates(candidates) });
             this.state = 'valueOrClose';
         } else if (c === '"') {
-            this.startString(false, candidates.some(node => this.plan.rewritten.has(node)));
+            this.startString(false, isRewrittenPosition(candidates, this.plan));
         } else if (DIGIT_OR_MINUS.test(c)) {
             this.state = 'number';
         } else if (Object.hasOwn(LITERALS, c)) {
@@ -362,7 +414,7 @@ export class EmptyEnumRestorer {
     private endString(): void {
         if (this.isKey) {
             const top = this.stack[this.stack.length - 1];
-            top.childCandidates = withAnyOfBranches(top.candidates.flatMap(node => propertyNodesForKey(node, this.decoded)));
+            top.childCandidates = memberCandidates(top.candidates, this.decoded);
             this.out += '"';
             this.state = 'colon';
             return;
@@ -387,4 +439,36 @@ export async function* restoreEmptyEnums(
     }
     const held = restorer.flush();
     if (held) yield { text: held };
+}
+
+function restoreValue(value: unknown, candidates: readonly SchemaNode[], plan: EmptyEnumPlan): unknown {
+    if (typeof value === 'string') {
+        return value === plan.standIn && isRewrittenPosition(candidates, plan) ? EMPTY_VALUE : value;
+    }
+    if (Array.isArray(value)) {
+        const items = itemCandidates(candidates);
+        return mapArray(value, element => restoreValue(element, items, plan));
+    }
+    if (isNode(value)) {
+        return mapRecord(value, (member, key) => restoreValue(member, memberCandidates(candidates, key), plan));
+    }
+    return value;
+}
+
+/** Turns a stand-in back into `""` wherever it sits at a rewritten enum position of the tool's parameters. */
+function restoreToolArgs(args: Record<string, unknown>, tool: ToolParametersPlan): Record<string, unknown> {
+    const candidates = rootCandidates(tool.parameters);
+    return mapRecord(args, (value, key) => restoreValue(value, memberCandidates(candidates, key), tool.plan));
+}
+
+/** Passes every chunk on as it arrives, with the args of a call to a rewritten tool restored. */
+export async function* restoreEmptyEnumArgs(
+    chunks: AsyncIterable<LLMStreamChunk>,
+    tools: ReadonlyMap<string, ToolParametersPlan>
+): AsyncGenerator<LLMStreamChunk> {
+    for await (const chunk of chunks) {
+        const call = chunk.functionCall;
+        const tool = call && tools.get(call.name);
+        yield call && tool ? { ...chunk, functionCall: { ...call, args: restoreToolArgs(call.args, tool) } } : chunk;
+    }
 }

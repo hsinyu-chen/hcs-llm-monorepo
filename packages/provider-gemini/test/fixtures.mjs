@@ -38,6 +38,21 @@ export const CLASH = {
     }
 };
 
+/** A tool whose parameters already use the base stand-in as an enum value, so its stand-in differs from SCHEMA's. */
+export const TOOL = {
+    name: 'paint',
+    description: 'Paints one part.',
+    parameters: {
+        type: 'object',
+        properties: {
+            finish: { type: 'string', enum: ['', 'matte', STAND_IN] },
+            note: { type: 'string' },
+            layers: { type: 'array', items: { anyOf: [{ type: 'string', enum: ['base', ''] }, { type: 'null' }] } }
+        },
+        required: ['finish']
+    }
+};
+
 /** A response to SCHEMA with the stand-in at every rewritten position, in `label` and in `shade`. */
 export const RAW = String.raw`{
   "size": "\"\"",

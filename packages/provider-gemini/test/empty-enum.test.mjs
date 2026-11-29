@@ -1,7 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { EmptyEnumRestorer, restoreEmptyEnums, rewriteEmptyEnums } from '../dist/empty-enum.js';
-import { CLASH, EXPECTED, RAW, SCHEMA, STAND_IN } from './fixtures.mjs';
+import {
+    EmptyEnumRestorer, restoreEmptyEnumArgs, restoreEmptyEnums, rewriteEmptyEnums, rewriteToolParameters
+} from '../dist/empty-enum.js';
+import { CLASH, EXPECTED, RAW, SCHEMA, STAND_IN, TOOL } from './fixtures.mjs';
+
+const TOOL_STAND_IN = `${STAND_IN}1`;
 
 const MAX_PENDING = 6 * STAND_IN.length;
 
@@ -231,5 +235,66 @@ describe('restoreEmptyEnums', () => {
             for await (const chunk of restoreEmptyEnums(failing(), restorerFor(SCHEMA))) chunks.push(chunk);
         }, err => err === boom);
         assert.deepEqual(chunks, [{ text: '{"blank": "' }]);
+    });
+});
+
+describe('rewriteToolParameters', () => {
+    it('keeps a tool without an empty enum value as the same object, with no plan', () => {
+        const tool = { name: 'look', description: 'Looks.', parameters: { type: 'object', properties: { side: { type: 'string', enum: ['left'] } } } };
+        const { tools, plans } = rewriteToolParameters([tool]);
+        assert.equal(tools[0], tool);
+        assert.equal(plans.size, 0);
+    });
+
+    it('rewrites each tool with its own stand-in and leaves the declaration untouched', () => {
+        const before = structuredClone(TOOL);
+        const { tools, plans } = rewriteToolParameters([deepFreeze(structuredClone(TOOL))]);
+        const properties = tools[0].parameters.properties;
+        assert.deepEqual(properties.finish.enum, [TOOL_STAND_IN, 'matte', STAND_IN]);
+        assert.deepEqual(properties.layers.items.anyOf[0].enum, ['base', TOOL_STAND_IN]);
+        assert.deepEqual(properties.note, before.parameters.properties.note);
+        assert.equal(tools[0].name, TOOL.name);
+        assert.equal(plans.get(TOOL.name).plan.standIn, TOOL_STAND_IN);
+        assert.deepEqual(TOOL, before);
+    });
+
+    it('leaves a parameter schema with $schema untouched', () => {
+        const tool = { ...TOOL, parameters: { $schema: 'https://json-schema.org/draft/2020-12/schema', ...TOOL.parameters } };
+        const { tools, plans } = rewriteToolParameters([tool]);
+        assert.equal(tools[0], tool);
+        assert.equal(plans.size, 0);
+    });
+});
+
+describe('restoreEmptyEnumArgs', () => {
+    const { plans } = rewriteToolParameters([TOOL]);
+
+    it('restores the stand-in at rewritten positions of a call to a rewritten tool only', async () => {
+        const call = { name: TOOL.name, args: { finish: TOOL_STAND_IN, note: TOOL_STAND_IN, layers: ['base', TOOL_STAND_IN, null], extra: TOOL_STAND_IN } };
+        const other = { functionCall: { name: 'other', args: { finish: TOOL_STAND_IN } } };
+        const text = { text: TOOL_STAND_IN };
+        const chunks = await collect(restoreEmptyEnumArgs(fromArray([{ functionCall: call, finishReason: 'STOP' }, other, text]), plans));
+        assert.deepEqual(chunks[0], {
+            functionCall: { name: TOOL.name, args: { finish: '', note: TOOL_STAND_IN, layers: ['base', '', null], extra: TOOL_STAND_IN } },
+            finishReason: 'STOP'
+        });
+        assert.equal(chunks[1], other);
+        assert.equal(chunks[2], text);
+        assert.equal(call.args.finish, TOOL_STAND_IN);
+    });
+
+    it('leaves an enum value equal to the base stand-in alone', async () => {
+        const args = { finish: STAND_IN, layers: [STAND_IN] };
+        const [chunk] = await collect(restoreEmptyEnumArgs(fromArray([{ functionCall: { name: TOOL.name, args } }]), plans));
+        assert.equal(chunk.functionCall.args, args);
+    });
+
+    it('keeps a key named __proto__ as a key', async () => {
+        const args = JSON.parse(String.raw`{"__proto__": "\"\"1", "finish": "\"\"1"}`);
+        const [chunk] = await collect(restoreEmptyEnumArgs(fromArray([{ functionCall: { name: TOOL.name, args } }]), plans));
+        const restored = chunk.functionCall.args;
+        assert.equal(restored.finish, '');
+        assert.ok(Object.hasOwn(restored, '__proto__'));
+        assert.equal(Object.getPrototypeOf(restored), Object.prototype);
     });
 });

@@ -25,7 +25,7 @@ import {
     LLMModelDefinition,
     LLMCacheInfo
 } from '@hcs/llm-core';
-import { EmptyEnumRestorer, restoreEmptyEnums, rewriteEmptyEnums } from './empty-enum.js';
+import { EmptyEnumRestorer, restoreEmptyEnumArgs, restoreEmptyEnums, rewriteEmptyEnums, rewriteToolParameters } from './empty-enum.js';
 
 interface ExtendedThinkingConfig {
     includeThoughts?: boolean;
@@ -216,14 +216,17 @@ export class GeminiProvider implements LLMProvider {
         genConfig: LLMGenerateConfig
     ): AsyncGenerator<LLMStreamChunk> {
         // Gemini rejects an empty enum value, so it is sent as a stand-in and turned back into "" on the way out.
-        const { responseSchema } = genConfig;
-        const rewrite = responseSchema ? rewriteEmptyEnums(responseSchema) : undefined;
-        if (!responseSchema || !rewrite?.plan) {
-            yield* this.streamChunks(config, contents, systemInstruction, genConfig);
-            return;
-        }
-        const chunks = this.streamChunks(config, contents, systemInstruction, { ...genConfig, responseSchema: rewrite.schema });
-        yield* restoreEmptyEnums(chunks, new EmptyEnumRestorer(responseSchema, rewrite.plan));
+        const { responseSchema, tools } = genConfig;
+        const schemaRewrite = responseSchema ? rewriteEmptyEnums(responseSchema) : undefined;
+        const toolsRewrite = tools ? rewriteToolParameters(tools) : undefined;
+        let chunks = this.streamChunks(config, contents, systemInstruction, {
+            ...genConfig,
+            responseSchema: schemaRewrite?.schema,
+            tools: toolsRewrite?.tools
+        });
+        if (responseSchema && schemaRewrite?.plan) chunks = restoreEmptyEnums(chunks, new EmptyEnumRestorer(responseSchema, schemaRewrite.plan));
+        if (toolsRewrite?.plans.size) chunks = restoreEmptyEnumArgs(chunks, toolsRewrite.plans);
+        yield* chunks;
     }
 
     private async *streamChunks(

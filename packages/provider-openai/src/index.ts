@@ -7,6 +7,7 @@ import {
     LLMGenerateConfig,
     LLMStreamChunk,
     LLMModelDefinition,
+    LLMPricingRates,
     LLMProbeResult,
     probeJson
 } from '@hcs/llm-core';
@@ -20,6 +21,21 @@ interface OpenAIToolCallAccumulator {
 /** Reasoning effort sent in chat_template_kwargs when the profile sets none. */
 export const OPENAI_DEFAULT_REASONING_EFFORT = 'low';
 
+export const DEFAULT_OPENAI_MODEL_ID = 'gpt-4o';
+
+export interface OpenAIModelPreset {
+    id: string;
+    name: string;
+    contextSize: number;
+    /** api.openai.com short-context rates per 1M tokens; the provider bills the rates the profile sets. */
+    listPrice: Required<Omit<LLMPricingRates, 'cacheStorage'>>;
+}
+
+export const OPENAI_MODEL_PRESETS: readonly OpenAIModelPreset[] = [
+    { id: DEFAULT_OPENAI_MODEL_ID, name: 'GPT-4o',      contextSize: 128_000, listPrice: { input: 2.50, cached: 1.25,  output: 10.00 } },
+    { id: 'gpt-4o-mini',           name: 'GPT-4o mini', contextSize: 128_000, listPrice: { input: 0.15, cached: 0.075, output: 0.60 } }
+];
+
 export class OpenAIProvider implements LLMProvider {
     readonly providerName = 'openai';
     settingsComponentId = 'openai-settings';
@@ -31,7 +47,7 @@ export class OpenAIProvider implements LLMProvider {
         return {
             baseUrl: (config.baseUrl ?? '').trim().replace(/\/+$/, '') || 'https://api.openai.com/v1',
             apiKey: (config.apiKey ?? '').trim(),
-            modelId: cleanStr(config.modelId) || 'gpt-4o',
+            modelId: cleanStr(config.modelId) || DEFAULT_OPENAI_MODEL_ID,
             temperature: cleanStr(config.temperature) as number | undefined,
             frequencyPenalty: cleanStr(config.frequency_penalty) as number | undefined,
             presencePenalty: cleanStr(config.presence_penalty) as number | undefined,
@@ -157,16 +173,9 @@ export class OpenAIProvider implements LLMProvider {
         // user-entered values because the OpenAI provider is used for any
         // OpenAI-compatible endpoint (OpenRouter, Together, local proxies, …)
         // where the rate card differs from the upstream.
-        const presets: LLMModelDefinition[] = [
-            { id: 'gpt-4o',        name: 'GPT-4o',        contextSize: 128_000, getRates: rates },
-            { id: 'gpt-4o-mini',   name: 'GPT-4o mini',   contextSize: 128_000, getRates: rates },
-            { id: 'gpt-4-turbo',   name: 'GPT-4 Turbo',   contextSize: 128_000, getRates: rates },
-            { id: 'gpt-4',         name: 'GPT-4',         contextSize: 8_192,   getRates: rates },
-            { id: 'gpt-3.5-turbo', name: 'GPT-3.5 Turbo', contextSize: 16_385,  getRates: rates },
-            { id: 'o1',            name: 'o1',            contextSize: 200_000, getRates: rates },
-            { id: 'o1-mini',       name: 'o1 mini',       contextSize: 128_000, getRates: rates },
-            { id: 'o3-mini',       name: 'o3 mini',       contextSize: 200_000, getRates: rates }
-        ];
+        const presets: LLMModelDefinition[] = OPENAI_MODEL_PRESETS.map(({ id, name, contextSize }) => ({
+            id, name, contextSize, getRates: rates
+        }));
 
         // Surface the user-typed custom model id if it doesn't match a preset
         // so the cost / model-lookup pipeline resolves it.
@@ -182,7 +191,7 @@ export class OpenAIProvider implements LLMProvider {
     }
 
     getDefaultModelId(): string {
-        return 'gpt-4o';
+        return DEFAULT_OPENAI_MODEL_ID;
     }
 
     /** Lists `{baseUrl}/models` as given; the caller decides whether to retry with `/v1` appended. */

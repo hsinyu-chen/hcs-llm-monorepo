@@ -2,7 +2,7 @@ import { Component, inject, output, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS } from '@hcs/llm-angular-common';
-import { OPENAI_DEFAULT_REASONING_EFFORT } from '@hcs/llm-provider-openai';
+import { DEFAULT_OPENAI_MODEL_ID, OPENAI_DEFAULT_REASONING_EFFORT, OPENAI_MODEL_PRESETS } from '@hcs/llm-provider-openai';
 
 @Component({
   selector: 'hcs-openai-config',
@@ -35,7 +35,7 @@ import { OPENAI_DEFAULT_REASONING_EFFORT } from '@hcs/llm-provider-openai';
       <div class="form-group">
         <label for="openaiModel">Model ID:</label>
         <input id="openaiModel" type="text" [(ngModel)]="config.settings.modelId" 
-               placeholder="gpt-4o" (ngModelChange)="configChanged.emit()">
+               [placeholder]="defaultModelId" (ngModelChange)="configChanged.emit()">
       </div>
 
       <div class="advanced-divider">{{ i18n().settings.modelPricingTitle }}</div>
@@ -127,40 +127,8 @@ export class OpenAIConfigComponent {
   public i18n = computed(() => this.customTranslations || DEFAULT_LLM_TRANSLATIONS);
 
   readonly defaultReasoningEffort = OPENAI_DEFAULT_REASONING_EFFORT;
-
-  presets = [
-    { id: 'gpt-5.2', input: 1.75, cached: 0.175, output: 14.00 },
-    { id: 'gpt-5.1', input: 1.25, cached: 0.125, output: 10.00 },
-    { id: 'gpt-5', input: 1.25, cached: 0.125, output: 10.00 },
-    { id: 'gpt-5-mini', input: 0.25, cached: 0.025, output: 2.00 },
-    { id: 'gpt-5-nano', input: 0.05, cached: 0.005, output: 0.40 },
-    { id: 'gpt-5.2-chat-latest', input: 1.75, cached: 0.175, output: 14.00 },
-    { id: 'gpt-5.1-chat-latest', input: 1.25, cached: 0.125, output: 10.00 },
-    { id: 'gpt-5-chat-latest', input: 1.25, cached: 0.125, output: 10.00 },
-    { id: 'gpt-5.3-codex', input: 1.75, cached: 0.175, output: 14.00 },
-    { id: 'gpt-5.2-codex', input: 1.75, cached: 0.175, output: 14.00 },
-    { id: 'gpt-5.1-codex-max', input: 1.25, cached: 0.125, output: 10.00 },
-    { id: 'gpt-5.1-codex', input: 1.25, cached: 0.125, output: 10.00 },
-    { id: 'gpt-5-codex', input: 1.25, cached: 0.125, output: 10.00 },
-    { id: 'gpt-5.2-pro', input: 21.00, cached: 0, output: 168.00 },
-    { id: 'gpt-5-pro', input: 15.00, cached: 0, output: 120.00 },
-    { id: 'gpt-4.1', input: 2.00, cached: 0.50, output: 8.00 },
-    { id: 'gpt-4.1-mini', input: 0.40, cached: 0.10, output: 1.60 },
-    { id: 'gpt-4.1-nano', input: 0.10, cached: 0.025, output: 0.40 },
-    { id: 'gpt-4o', input: 2.50, cached: 1.25, output: 10.00 },
-    { id: 'gpt-4o-mini', input: 0.15, cached: 0.075, output: 0.60 },
-    { id: 'gpt-4o-audio-preview', input: 2.50, cached: 0, output: 10.00 },
-    { id: 'gpt-4o-mini-audio-preview', input: 0.15, cached: 0, output: 0.60 },
-    { id: 'o1', input: 15.00, cached: 7.50, output: 60.00 },
-    { id: 'o1-pro', input: 150.00, cached: 0, output: 600.00 },
-    { id: 'o3-pro', input: 20.00, cached: 0, output: 80.00 },
-    { id: 'o3', input: 2.00, cached: 0.50, output: 8.00 },
-    { id: 'o3-deep-research', input: 10.00, cached: 2.50, output: 40.00 },
-    { id: 'o4-mini', input: 1.10, cached: 0.275, output: 4.40 },
-    { id: 'o4-mini-deep-research', input: 2.00, cached: 0.50, output: 8.00 },
-    { id: 'o3-mini', input: 1.10, cached: 0.55, output: 4.40 },
-    { id: 'o1-mini', input: 1.10, cached: 0.55, output: 4.40 },
-  ];
+  readonly defaultModelId = DEFAULT_OPENAI_MODEL_ID;
+  readonly presets = OPENAI_MODEL_PRESETS;
 
   constructor() {
     if (!this.config.settings.additionalSettings) {
@@ -187,9 +155,9 @@ export class OpenAIConfigComponent {
     const preset = this.presets.find(p => p.id === id);
     if (preset) {
       this.config.settings.modelId = preset.id;
-      this.config.settings.inputPrice = preset.input;
-      this.config.settings.cacheInputPrice = preset.cached;
-      this.config.settings.outputPrice = preset.output;
+      this.config.settings.inputPrice = preset.listPrice.input;
+      this.config.settings.cacheInputPrice = preset.listPrice.cached;
+      this.config.settings.outputPrice = preset.listPrice.output;
       this.configChanged.emit();
     }
   }

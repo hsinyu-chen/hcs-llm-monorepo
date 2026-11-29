@@ -1,0 +1,156 @@
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { GeminiProvider, DEFAULT_GEMINI_MODEL_ID } from '../dist/index.js';
+
+const STREAM_PATH = ':streamGenerateContent';
+const CONTENTS = [{ role: 'user', parts: [{ text: 'Hello' }] }];
+const DONE = { candidates: [{ content: { role: 'model', parts: [{ text: 'Hi' }] }, finishReason: 'STOP' }] };
+
+let originalFetch;
+let requests;
+
+beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+        const url = String(input);
+        if (url.includes(STREAM_PATH) && init.method === 'POST') {
+            requests.push({ url, body: JSON.parse(init.body) });
+            return new Response(`data: ${JSON.stringify(DONE)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+    };
+});
+
+afterEach(() => {
+    globalThis.fetch = originalFetch;
+});
+
+function models(modelId) {
+    return new GeminiProvider().getAvailableModels({ modelId });
+}
+
+async function send(modelId, thinkingLevel) {
+    requests = [];
+    const additionalSettings = thinkingLevel === undefined ? {} : { thinkingLevel };
+    const config = { apiKey: 'test-key', modelId, additionalSettings };
+    for await (const _ of new GeminiProvider().generateContentStream(config, CONTENTS, '', {})) { /* drain */ }
+    assert.equal(requests.length, 1);
+    return requests[0];
+}
+
+async function thinkingConfig(modelId, thinkingLevel) {
+    return (await send(modelId, thinkingLevel)).body.generationConfig.thinkingConfig;
+}
+
+describe('GeminiProvider model list', () => {
+    it('lists the newest generation first', () => {
+        assert.deepEqual(models().map(m => m.id), [
+            'gemini-3.8-flash',
+            'gemini-3.6-flash',
+            'gemini-3.5-flash-lite',
+            'gemini-3.1-pro-preview',
+            'gemini-3.1-flash-lite',
+            'gemini-3.1-flash-lite-preview',
+            'gemini-3-flash-preview',
+            'gemini-2.5-flash',
+            'gemini-2.5-flash-lite'
+        ]);
+    });
+
+    it('lists the default model', () => {
+        assert.ok(models().some(m => m.id === DEFAULT_GEMINI_MODEL_ID));
+    });
+
+    it('defines gemini-2.5-flash with the levels and rates of gemini-3.5-flash-lite', () => {
+        const list = models();
+        const legacy = list.find(m => m.id === 'gemini-2.5-flash');
+        const target = list.find(m => m.id === 'gemini-3.5-flash-lite');
+        assert.deepEqual(legacy.allowedThinkingLevels, target.allowedThinkingLevels);
+        assert.equal(legacy.thinkingBudgetLevelMapping, undefined);
+        assert.deepEqual(legacy.getRates(), target.getRates());
+    });
+});
+
+describe('GeminiProvider preview alias', () => {
+    it('adds the stable definition under a stored -preview id', () => {
+        const list = models('gemini-3.8-flash-preview');
+        const stable = list.find(m => m.id === 'gemini-3.8-flash');
+        const alias = list.at(-1);
+        assert.equal(list.length, models().length + 1);
+        assert.equal(alias.id, 'gemini-3.8-flash-preview');
+        assert.equal(alias.name, 'gemini-3.8-flash-preview');
+        assert.equal(alias.contextSize, stable.contextSize);
+        assert.deepEqual(alias.allowedThinkingLevels, stable.allowedThinkingLevels);
+        assert.deepEqual(alias.getRates(), stable.getRates());
+    });
+
+    it('adds the stable definition under a stored -preview-MM-YYYY id', () => {
+        const alias = models('gemini-3.6-flash-preview-07-2026').at(-1);
+        assert.equal(alias.id, 'gemini-3.6-flash-preview-07-2026');
+        assert.deepEqual(alias.allowedThinkingLevels, ['minimal', 'low', 'medium', 'high']);
+    });
+
+    it('adds nothing when the id without the suffix is not listed', () => {
+        assert.deepEqual(models('gemini-3-pro-preview').map(m => m.id), models().map(m => m.id));
+    });
+
+    it('adds nothing when the stored id is listed', () => {
+        assert.deepEqual(models('gemini-3.1-flash-lite-preview').map(m => m.id), models().map(m => m.id));
+    });
+
+    it('sends the stored preview id with the stable model thinking level', async () => {
+        const { url, body } = await send('gemini-3.8-flash-preview');
+        assert.ok(url.includes('/models/gemini-3.8-flash-preview:'), url);
+        assert.deepEqual(body.generationConfig.thinkingConfig, { includeThoughts: true, thinkingLevel: 'LOW' });
+    });
+});
+
+describe('GeminiProvider thinking level', () => {
+    it('sends the first allowed level when none is stored', async () => {
+        assert.equal((await thinkingConfig('gemini-3-flash-preview')).thinkingLevel, 'MINIMAL');
+        assert.equal((await thinkingConfig('gemini-3.8-flash')).thinkingLevel, 'LOW');
+        assert.equal((await thinkingConfig('gemini-3.1-pro-preview')).thinkingLevel, 'LOW');
+    });
+
+    it('sends a stored allowed level as it is', async () => {
+        assert.deepEqual(await thinkingConfig('gemini-3.1-pro-preview', 'medium'), { includeThoughts: true, thinkingLevel: 'MEDIUM' });
+    });
+
+    it('sends the nearest allowed level for a stored level outside the allowed set', async () => {
+        assert.equal((await thinkingConfig('gemini-3.8-flash', 'minimal')).thinkingLevel, 'LOW');
+        assert.equal((await thinkingConfig('gemini-3.6-flash', 'xhigh')).thinkingLevel, 'HIGH');
+    });
+
+    it('sends the lower level when two allowed levels are equally near', async () => {
+        const provider = new GeminiProvider();
+        const list = provider.getAvailableModels({});
+        const gapped = { ...list[0], id: 'gapped', allowedThinkingLevels: ['low', 'high'] };
+        provider.getAvailableModels = () => [gapped];
+        requests = [];
+        const config = { apiKey: 'test-key', modelId: 'gapped', additionalSettings: { thinkingLevel: 'medium' } };
+        for await (const _ of provider.generateContentStream(config, CONTENTS, '', {})) { /* drain */ }
+        assert.equal(requests[0].body.generationConfig.thinkingConfig.thinkingLevel, 'LOW');
+    });
+
+    it('treats a stored string outside the five levels as unset', async () => {
+        assert.equal((await thinkingConfig('gemini-3.8-flash', 'max')).thinkingLevel, 'LOW');
+        assert.equal((await thinkingConfig('gemini-3-flash-preview', 'max')).thinkingLevel, 'MINIMAL');
+    });
+
+    it('sends the budget for a stored level on a budget model', async () => {
+        assert.deepEqual(await thinkingConfig('gemini-2.5-flash-lite', 'low'), { includeThoughts: true, thinkingBudget: 4096 });
+        assert.deepEqual(await thinkingConfig('gemini-2.5-flash-lite', 'xhigh'), { includeThoughts: true, thinkingBudget: 24576 });
+    });
+
+    it('sends no budget on a budget model when no level is stored', async () => {
+        assert.deepEqual(await thinkingConfig('gemini-2.5-flash-lite'), { includeThoughts: true });
+        assert.deepEqual(await thinkingConfig('gemini-2.5-flash-lite', 'max'), { includeThoughts: true });
+    });
+
+    it('sends no thinking config for an id that is not listed', async () => {
+        const { url, body } = await send('gemini-3-pro-preview', 'high');
+        assert.ok(url.includes('/models/gemini-3-pro-preview:'), url);
+        assert.equal(body.generationConfig.thinkingConfig, undefined);
+    });
+});

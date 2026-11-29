@@ -7,8 +7,9 @@ import {
     CreateCachedContentParameters, 
     CreateCachedContentConfig, 
     GenerateContentParameters, 
-    GenerateContentConfig, 
-    Tool, 
+    GenerateContentConfig,
+    ThinkingConfig,
+    Tool,
     HarmCategory, 
     HarmBlockThreshold, 
     Schema 
@@ -27,13 +28,46 @@ import {
 } from '@hcs/llm-core';
 import { EmptyEnumRestorer, restoreEmptyEnumArgs, restoreEmptyEnums, rewriteEmptyEnums, rewriteToolParameters } from './empty-enum.js';
 
-interface ExtendedThinkingConfig {
-    includeThoughts?: boolean;
-    thinkingLevel?: ThinkingLevel;
-    thinkingBudget?: number;
+export const DEFAULT_GEMINI_MODEL_ID = 'gemini-3-flash-preview';
+
+const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const;
+type GeminiThinkingLevel = typeof THINKING_LEVELS[number];
+
+// The installed SDK has no XHIGH, so 'xhigh' only ranks a stored level and is never sent.
+const SDK_THINKING_LEVELS: Partial<Record<GeminiThinkingLevel, ThinkingLevel>> = {
+    minimal: ThinkingLevel.MINIMAL,
+    low: ThinkingLevel.LOW,
+    medium: ThinkingLevel.MEDIUM,
+    high: ThinkingLevel.HIGH
+};
+
+const PREVIEW_SUFFIX = /-preview(?:-\d{2}-\d{4})?$/;
+
+function thinkingLevelRank(level: string): number {
+    return (THINKING_LEVELS as readonly string[]).indexOf(level);
 }
 
-export const DEFAULT_GEMINI_MODEL_ID = 'gemini-3-flash-preview';
+function parseThinkingLevel(value: unknown): GeminiThinkingLevel | undefined {
+    if (typeof value !== 'string') return undefined;
+    return THINKING_LEVELS[thinkingLevelRank(value.toLowerCase())];
+}
+
+/** The allowed level closest to `requested`; at equal distance the lower level wins. */
+function nearestAllowedLevel(requested: GeminiThinkingLevel, allowed: readonly string[]): GeminiThinkingLevel | undefined {
+    const target = thinkingLevelRank(requested);
+    let best = -1;
+    for (const rank of allowed.map(thinkingLevelRank)) {
+        if (rank < 0) continue;
+        const distance = Math.abs(rank - target);
+        const bestDistance = Math.abs(best - target);
+        if (best < 0 || distance < bestDistance || (distance === bestDistance && rank < best)) best = rank;
+    }
+    return THINKING_LEVELS[best];
+}
+
+function thinkingLevelRange(from: GeminiThinkingLevel, to: GeminiThinkingLevel): string[] {
+    return THINKING_LEVELS.slice(thinkingLevelRank(from), thinkingLevelRank(to) + 1);
+}
 
 export class GeminiProvider implements LLMProvider {
     readonly providerName = 'gemini';
@@ -93,14 +127,65 @@ export class GeminiProvider implements LLMProvider {
         }];
     }
 
+    /** Newest generation first; within one, Flash, Pro, then Flash-Lite, and a stable id before its preview. */
     getAvailableModels(config: LLMProviderConfig): LLMModelDefinition[] | Promise<LLMModelDefinition[]> {
-        return [
+        const contextSize = 1_048_576;
+        const flashRates = () => ({
+            input: 1.50,
+            output: 7.50,
+            cached: 0.15,
+            cacheStorage: 1.00
+        });
+        const flashLite35: LLMModelDefinition = {
+            id: 'gemini-3.5-flash-lite',
+            name: 'Gemini 3.5 Flash-Lite',
+            contextSize,
+            supportsThinking: true,
+            allowedThinkingLevels: thinkingLevelRange('minimal', 'high'),
+            getRates: () => ({
+                input: 0.30,
+                output: 2.50,
+                cached: 0.03,
+                cacheStorage: 1.00
+            })
+        };
+        const flashLite31: LLMModelDefinition = {
+            id: 'gemini-3.1-flash-lite',
+            name: 'Gemini 3.1 Flash-Lite',
+            contextSize,
+            supportsThinking: true,
+            allowedThinkingLevels: thinkingLevelRange('minimal', 'high'),
+            getRates: () => ({
+                input: 0.25,
+                output: 1.50,
+                cached: 0.025,
+                cacheStorage: 1.00
+            })
+        };
+        const models: LLMModelDefinition[] = [
+            {
+                id: 'gemini-3.8-flash',
+                name: 'Gemini 3.8 Flash',
+                contextSize,
+                supportsThinking: true,
+                allowedThinkingLevels: thinkingLevelRange('low', 'high'),
+                getRates: flashRates
+            },
+            {
+                id: 'gemini-3.6-flash',
+                name: 'Gemini 3.6 Flash',
+                contextSize,
+                supportsThinking: true,
+                allowedThinkingLevels: thinkingLevelRange('minimal', 'high'),
+                getRates: flashRates
+            },
+            flashLite35,
             {
                 id: 'gemini-3.1-pro-preview',
                 name: 'Gemini 3.1 Pro Preview',
-                contextSize: 1_048_576,
+                contextSize,
                 supportsThinking: true,
-                allowedThinkingLevels: ['low', 'high'],
+                allowedThinkingLevels: thinkingLevelRange('low', 'high'),
                 getRates: (prompt = 0) => {
                     const isLong = prompt > 200000;
                     return {
@@ -111,28 +196,14 @@ export class GeminiProvider implements LLMProvider {
                     };
                 }
             },
+            flashLite31,
+            { ...flashLite31, id: 'gemini-3.1-flash-lite-preview', name: 'Gemini 3.1 Flash Lite Preview' },
             {
-                id: 'gemini-3-pro-preview',
-                name: 'Gemini 3 Pro Preview',
-                contextSize: 1_048_576,
-                supportsThinking: true,
-                allowedThinkingLevels: ['low', 'high'],
-                getRates: (prompt = 0) => {
-                    const isLong = prompt > 200000;
-                    return {
-                        input: isLong ? 4.00 : 2.00,
-                        output: isLong ? 18.00 : 12.00,
-                        cached: isLong ? 0.40 : 0.20,
-                        cacheStorage: 4.50
-                    };
-                }
-            },
-            {
-                id: 'gemini-3-flash-preview',
+                id: DEFAULT_GEMINI_MODEL_ID,
                 name: 'Gemini 3 Flash Preview',
-                contextSize: 1_048_576,
+                contextSize,
                 supportsThinking: true,
-                allowedThinkingLevels: ['minimal', 'low', 'medium', 'high'],
+                allowedThinkingLevels: thinkingLevelRange('minimal', 'high'),
                 getRates: () => ({
                     input: 0.50,
                     output: 3.00,
@@ -140,23 +211,11 @@ export class GeminiProvider implements LLMProvider {
                     cacheStorage: 1.00
                 })
             },
-            {
-                id: 'gemini-3.1-flash-lite-preview',
-                name: 'Gemini 3.1 Flash Lite Preview',
-                contextSize: 1_048_576,
-                supportsThinking: true,
-                allowedThinkingLevels: ['minimal', 'low', 'medium', 'high'],
-                getRates: () => ({
-                    input: 0.25,
-                    output: 1.50,
-                    cached: 0.025,
-                    cacheStorage: 1.00
-                })
-            },
+            { ...flashLite35, id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash (routed to Gemini 3.5 Flash-Lite)' },
             {
                 id: 'gemini-2.5-flash-lite',
                 name: 'Gemini 2.5 Flash-Lite',
-                contextSize: 1_048_576,
+                contextSize,
                 supportsThinking: true,
                 thinkingBudgetLevelMapping: {
                     minimal: 1024,
@@ -170,26 +229,31 @@ export class GeminiProvider implements LLMProvider {
                     cached: 0.01,
                     cacheStorage: 1.00
                 })
-            },
-            {
-                id: 'gemini-2.5-flash',
-                name: 'Gemini 2.5 Flash',
-                contextSize: 1_048_576,
-                supportsThinking: true,
-                thinkingBudgetLevelMapping: {
-                    minimal: 1024,
-                    low: 4096,
-                    medium: 12288,
-                    high: 24576
-                },
-                getRates: () => ({
-                    input: 0.30,
-                    output: 2.50,
-                    cached: 0.03,
-                    cacheStorage: 1.00
-                })
             }
         ];
+        const alias = this.previewAlias(config.modelId, models);
+        return alias ? [...models, alias] : models;
+    }
+
+    /** A stored preview id that is not listed but whose stable id is gets the stable definition under the stored id, which is what is sent. */
+    private previewAlias(modelId: string | undefined, models: LLMModelDefinition[]): LLMModelDefinition | undefined {
+        if (!modelId || models.some(m => m.id === modelId)) return undefined;
+        const stable = models.find(m => m.id === modelId.replace(PREVIEW_SUFFIX, ''));
+        return stable && { ...stable, id: modelId, name: modelId };
+    }
+
+    /** An unset or unknown stored level is the model's first allowed level, or no budget for a budget model; another level becomes the nearest allowed one. */
+    private thinkingConfig(model: LLMModelDefinition, storedLevel: unknown): ThinkingConfig {
+        const requested = parseThinkingLevel(storedLevel);
+        const budgets = model.thinkingBudgetLevelMapping;
+        if (budgets) {
+            const level = requested && nearestAllowedLevel(requested, Object.keys(budgets));
+            return level ? { includeThoughts: true, thinkingBudget: budgets[level] } : { includeThoughts: true };
+        }
+        const allowed = model.allowedThinkingLevels ?? [];
+        const level = requested ? nearestAllowedLevel(requested, allowed) : parseThinkingLevel(allowed[0]);
+        const thinkingLevel = level && SDK_THINKING_LEVELS[level];
+        return thinkingLevel ? { includeThoughts: true, thinkingLevel } : { includeThoughts: true };
     }
 
     getDefaultModelId(): string {
@@ -309,11 +373,6 @@ export class GeminiProvider implements LLMProvider {
         const responseSchema = config.responseSchema as Schema;
 
         const currentModel = (await this.getAvailableModels(providerConfig)).find(m => m.id === lastModelId);
-        const modelSupportsThinking = currentModel?.supportsThinking ?? false;
-
-        let currentThinkingLevel: ThinkingLevel = ThinkingLevel.MINIMAL;
-        const confLevel = providerConfig.additionalSettings?.['thinkingLevel'];
-        if (confLevel) currentThinkingLevel = this.mapThinkingLevel(confLevel as string);
 
         const modelVersionMatch = lastModelId.match(/gemini-(\d+\.?\d*)/);
         const version = modelVersionMatch ? parseFloat(modelVersionMatch[1]) : 3.0;
@@ -348,16 +407,8 @@ export class GeminiProvider implements LLMProvider {
             generationConfig.frequencyPenalty = 0.2;
         }
 
-        if (modelSupportsThinking) {
-            generationConfig.thinkingConfig = { includeThoughts: true };
-            if (currentModel?.thinkingBudgetLevelMapping) {
-                const budget = currentModel.thinkingBudgetLevelMapping[currentThinkingLevel];
-                if (budget !== undefined) {
-                    (generationConfig.thinkingConfig as ExtendedThinkingConfig).thinkingBudget = budget;
-                }
-            } else {
-                generationConfig.thinkingConfig.thinkingLevel = currentThinkingLevel;
-            }
+        if (currentModel?.supportsThinking) {
+            generationConfig.thinkingConfig = this.thinkingConfig(currentModel, providerConfig.additionalSettings?.['thinkingLevel']);
         }
 
         if (systemInstruction && !cachedContentName) {
@@ -481,15 +532,5 @@ export class GeminiProvider implements LLMProvider {
             }
         } catch (e) {}
         return count;
-    }
-
-    private mapThinkingLevel(level: string): ThinkingLevel {
-        switch (level.toLowerCase()) {
-            case 'minimal': return ThinkingLevel.MINIMAL;
-            case 'low': return ThinkingLevel.LOW;
-            case 'medium': return ThinkingLevel.MEDIUM;
-            case 'high': return ThinkingLevel.HIGH;
-            default: return ThinkingLevel.HIGH;
-        }
     }
 }

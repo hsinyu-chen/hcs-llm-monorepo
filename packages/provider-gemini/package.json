@@ -10,7 +10,8 @@
     "@google/genai": "^1.47.0"
   },
   "scripts": {
-    "build": "tsc -b"
+    "build": "tsc -b",
+    "test": "tsc -b && node --test \"test/*.test.mjs\""
   },
   "exports": {
     ".": {

@@ -25,6 +25,7 @@ import {
     LLMModelDefinition,
     LLMCacheInfo
 } from '@hcs/llm-core';
+import { EmptyEnumRestorer, restoreEmptyEnums, rewriteEmptyEnums } from './empty-enum.js';
 
 interface ExtendedThinkingConfig {
     includeThoughts?: boolean;
@@ -209,6 +210,23 @@ export class GeminiProvider implements LLMProvider {
     }
 
     async *generateContentStream(
+        config: LLMProviderConfig,
+        contents: LLMContent[],
+        systemInstruction: string,
+        genConfig: LLMGenerateConfig
+    ): AsyncGenerator<LLMStreamChunk> {
+        // Gemini rejects an empty enum value, so it is sent as a stand-in and turned back into "" on the way out.
+        const { responseSchema } = genConfig;
+        const rewrite = responseSchema ? rewriteEmptyEnums(responseSchema) : undefined;
+        if (!responseSchema || !rewrite?.plan) {
+            yield* this.streamChunks(config, contents, systemInstruction, genConfig);
+            return;
+        }
+        const chunks = this.streamChunks(config, contents, systemInstruction, { ...genConfig, responseSchema: rewrite.schema });
+        yield* restoreEmptyEnums(chunks, new EmptyEnumRestorer(responseSchema, rewrite.plan));
+    }
+
+    private async *streamChunks(
         config: LLMProviderConfig,
         contents: LLMContent[],
         systemInstruction: string,

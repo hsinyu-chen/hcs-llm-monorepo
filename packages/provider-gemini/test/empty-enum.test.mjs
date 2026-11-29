@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import {
     EmptyEnumRestorer, restoreEmptyEnumArgs, restoreEmptyEnums, rewriteEmptyEnums, rewriteToolParameters
 } from '../dist/empty-enum.js';
-import { CLASH, EXPECTED, RAW, SCHEMA, STAND_IN, TOOL } from './fixtures.mjs';
-
-const TOOL_STAND_IN = `${STAND_IN}1`;
+import { CLASH, EXPECTED, PLAIN_TOOL, RAW, SCHEMA, STAND_IN, TOOL, TOOL_STAND_IN } from './fixtures.mjs';
 
 const MAX_PENDING = 6 * STAND_IN.length;
 
@@ -240,9 +238,8 @@ describe('restoreEmptyEnums', () => {
 
 describe('rewriteToolParameters', () => {
     it('keeps a tool without an empty enum value as the same object, with no plan', () => {
-        const tool = { name: 'look', description: 'Looks.', parameters: { type: 'object', properties: { side: { type: 'string', enum: ['left'] } } } };
-        const { tools, plans } = rewriteToolParameters([tool]);
-        assert.equal(tools[0], tool);
+        const { tools, plans } = rewriteToolParameters([PLAIN_TOOL]);
+        assert.equal(tools[0], PLAIN_TOOL);
         assert.equal(plans.size, 0);
     });
 
@@ -270,12 +267,24 @@ describe('restoreEmptyEnumArgs', () => {
     const { plans } = rewriteToolParameters([TOOL]);
 
     it('restores the stand-in at rewritten positions of a call to a rewritten tool only', async () => {
-        const call = { name: TOOL.name, args: { finish: TOOL_STAND_IN, note: TOOL_STAND_IN, layers: ['base', TOOL_STAND_IN, null], extra: TOOL_STAND_IN } };
+        const call = { name: TOOL.name, args: {
+            finish: TOOL_STAND_IN,
+            note: TOOL_STAND_IN,
+            layers: ['base', TOOL_STAND_IN, null],
+            grip: { tone: TOOL_STAND_IN, memo: TOOL_STAND_IN },
+            extra: TOOL_STAND_IN
+        } };
         const other = { functionCall: { name: 'other', args: { finish: TOOL_STAND_IN } } };
         const text = { text: TOOL_STAND_IN };
         const chunks = await collect(restoreEmptyEnumArgs(fromArray([{ functionCall: call, finishReason: 'STOP' }, other, text]), plans));
         assert.deepEqual(chunks[0], {
-            functionCall: { name: TOOL.name, args: { finish: '', note: TOOL_STAND_IN, layers: ['base', '', null], extra: TOOL_STAND_IN } },
+            functionCall: { name: TOOL.name, args: {
+                finish: '',
+                note: TOOL_STAND_IN,
+                layers: ['base', '', null],
+                grip: { tone: '', memo: TOOL_STAND_IN },
+                extra: TOOL_STAND_IN
+            } },
             finishReason: 'STOP'
         });
         assert.equal(chunks[1], other);

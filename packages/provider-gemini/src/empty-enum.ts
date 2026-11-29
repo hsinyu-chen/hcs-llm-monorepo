@@ -91,7 +91,10 @@ function isRewrittenPosition(candidates: readonly SchemaNode[], plan: EmptyEnumP
 }
 
 /** Maps every value, returning the record itself when no value changes. */
-function mapRecord(record: SchemaNode, map: (value: unknown, key: string) => unknown): SchemaNode {
+function mapRecord(
+    record: Readonly<Record<string, unknown>>,
+    map: (value: unknown, key: string) => unknown
+): Readonly<Record<string, unknown>> {
     const entries = Object.entries(record);
     const mapped = entries.map(([key, value]) => [key, map(value, key)] as const);
     // Object.fromEntries defines own data properties, so a key named `__proto__` stays a key.
@@ -143,7 +146,7 @@ function rebuild(node: SchemaNode, plan: EmptyEnumPlan, memo: Map<SchemaNode, Sc
  * Unchanged subtrees keep their references and the input is never mutated.
  */
 export function rewriteEmptyEnums(schema: object): EmptyEnumRewrite {
-    // The SDK sends a schema with `$schema` as `responseJsonSchema`, a dialect this rewrite does not cover.
+    // The SDK sends a schema with `$schema` in its JSON Schema field, a dialect this rewrite does not cover.
     if (!isNode(schema) || Object.hasOwn(schema, '$schema')) return { schema };
 
     const enumValues = new Set<unknown>();

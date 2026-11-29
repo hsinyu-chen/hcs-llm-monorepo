@@ -47,10 +47,20 @@ export const TOOL = {
         properties: {
             finish: { type: 'string', enum: ['', 'matte', STAND_IN] },
             note: { type: 'string' },
-            layers: { type: 'array', items: { anyOf: [{ type: 'string', enum: ['base', ''] }, { type: 'null' }] } }
+            layers: { type: 'array', items: { anyOf: [{ type: 'string', enum: ['base', ''] }, { type: 'null' }] } },
+            grip: { type: 'object', properties: { tone: { type: 'string', enum: ['', 'warm'] }, memo: { type: 'string' } } }
         },
         required: ['finish']
     }
+};
+
+export const TOOL_STAND_IN = `${STAND_IN}1`;
+
+/** A tool without an empty enum value. */
+export const PLAIN_TOOL = {
+    name: 'look',
+    description: 'Looks.',
+    parameters: { type: 'object', properties: { side: { type: 'string', enum: ['left'] } } }
 };
 
 /** A response to SCHEMA with the stand-in at every rewritten position, in `label` and in `shade`. */

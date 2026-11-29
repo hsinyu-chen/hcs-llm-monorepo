@@ -28,15 +28,15 @@ export const SCHEMA = {
     required: ['size', 'parts', 'blank']
 };
 
+export const STAND_IN = '""';
+
 // The stand-in "" is already an enum value, and one anyOf branch is rewritten while the other is not.
 export const CLASH = {
     type: 'object',
     properties: {
-        pick: { anyOf: [{ type: 'string', enum: ['', 'a'] }, { type: 'string', enum: ['""', 'b'] }] }
+        pick: { anyOf: [{ type: 'string', enum: ['', 'a'] }, { type: 'string', enum: [STAND_IN, 'b'] }] }
     }
 };
-
-export const STAND_IN = '""';
 
 /** A response to SCHEMA with the stand-in at every rewritten position, in `label` and in `shade`. */
 export const RAW = String.raw`{

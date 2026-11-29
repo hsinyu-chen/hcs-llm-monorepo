@@ -35,11 +35,11 @@ function anyOfNodes(node: SchemaNode): SchemaNode[] {
     return Array.isArray(node.anyOf) ? node.anyOf.filter(isNode) : [];
 }
 
-function itemsNode(node: SchemaNode): SchemaNode[] {
+function itemsNodes(node: SchemaNode): SchemaNode[] {
     return isNode(node.items) ? [node.items] : [];
 }
 
-function propertyNode(node: SchemaNode, key: string): SchemaNode[] {
+function propertyNodesForKey(node: SchemaNode, key: string): SchemaNode[] {
     const properties = node.properties;
     if (!isNode(properties) || !Object.hasOwn(properties, key)) return [];
     const child = properties[key];
@@ -47,7 +47,7 @@ function propertyNode(node: SchemaNode, key: string): SchemaNode[] {
 }
 
 function childNodes(node: SchemaNode): SchemaNode[] {
-    return [...propertyNodes(node), ...itemsNode(node), ...anyOfNodes(node)];
+    return [...propertyNodes(node), ...itemsNodes(node), ...anyOfNodes(node)];
 }
 
 /** The nodes plus every node reachable from them through `anyOf`. */
@@ -74,7 +74,8 @@ function rebuild(node: SchemaNode, plan: EmptyEnumPlan, memo: Map<SchemaNode, Sc
 
     const changes: Record<string, unknown> = {};
     if (plan.rewritten.has(node) && Array.isArray(node.enum)) {
-        changes['enum'] = node.enum.map(value => value === EMPTY_VALUE ? plan.standIn : value);
+        const values: unknown[] = node.enum;
+        changes['enum'] = values.map(value => value === EMPTY_VALUE ? plan.standIn : value);
     }
     if (isNode(node.properties)) {
         const entries = Object.entries(node.properties);
@@ -112,8 +113,9 @@ export function rewriteEmptyEnums(schema: object): EmptyEnumRewrite {
         if (seen.has(node)) return;
         seen.add(node);
         if (Array.isArray(node.enum)) {
-            node.enum.forEach(value => enumValues.add(value));
-            if (node.enum.includes(EMPTY_VALUE)) rewritten.add(node);
+            const values: unknown[] = node.enum;
+            values.forEach(value => enumValues.add(value));
+            if (values.includes(EMPTY_VALUE)) rewritten.add(node);
         }
         childNodes(node).forEach(visit);
     };
@@ -252,7 +254,7 @@ export class EmptyEnumRestorer {
             this.stack.push({ kind: 'object', candidates, childCandidates: [] });
             this.state = 'keyOrClose';
         } else if (c === '[') {
-            this.stack.push({ kind: 'array', candidates, childCandidates: withAnyOfBranches(candidates.flatMap(itemsNode)) });
+            this.stack.push({ kind: 'array', candidates, childCandidates: withAnyOfBranches(candidates.flatMap(itemsNodes)) });
             this.state = 'valueOrClose';
         } else if (c === '"') {
             this.startString(false, candidates.some(node => this.plan.rewritten.has(node)));
@@ -286,9 +288,7 @@ export class EmptyEnumRestorer {
     }
 
     private fail(): boolean {
-        this.out += this.held;
-        this.held = '';
-        this.matching = false;
+        this.release();
         this.state = 'passthrough';
         return false;
     }
@@ -362,7 +362,7 @@ export class EmptyEnumRestorer {
     private endString(): void {
         if (this.isKey) {
             const top = this.stack[this.stack.length - 1];
-            top.childCandidates = withAnyOfBranches(top.candidates.flatMap(node => propertyNode(node, this.decoded)));
+            top.childCandidates = withAnyOfBranches(top.candidates.flatMap(node => propertyNodesForKey(node, this.decoded)));
             this.out += '"';
             this.state = 'colon';
             return;

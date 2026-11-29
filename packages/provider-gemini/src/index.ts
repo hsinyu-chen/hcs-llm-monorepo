@@ -28,7 +28,9 @@ import {
 } from '@hcs/llm-core';
 import { EmptyEnumRestorer, restoreEmptyEnumArgs, restoreEmptyEnums, rewriteEmptyEnums, rewriteToolParameters } from './empty-enum.js';
 
-export const DEFAULT_GEMINI_MODEL_ID = 'gemini-3-flash-preview';
+const GEMINI_3_FLASH_PREVIEW_ID = 'gemini-3-flash-preview';
+
+export const DEFAULT_GEMINI_MODEL_ID = GEMINI_3_FLASH_PREVIEW_ID;
 
 const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const;
 type GeminiThinkingLevel = typeof THINKING_LEVELS[number];
@@ -199,7 +201,7 @@ export class GeminiProvider implements LLMProvider {
             flashLite31,
             { ...flashLite31, id: 'gemini-3.1-flash-lite-preview', name: 'Gemini 3.1 Flash Lite Preview' },
             {
-                id: DEFAULT_GEMINI_MODEL_ID,
+                id: GEMINI_3_FLASH_PREVIEW_ID,
                 name: 'Gemini 3 Flash Preview',
                 contextSize,
                 supportsThinking: true,

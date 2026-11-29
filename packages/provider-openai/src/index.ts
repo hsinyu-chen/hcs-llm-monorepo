@@ -21,7 +21,9 @@ interface OpenAIToolCallAccumulator {
 /** Reasoning effort sent in chat_template_kwargs when the profile sets none. */
 export const OPENAI_DEFAULT_REASONING_EFFORT = 'low';
 
-export const DEFAULT_OPENAI_MODEL_ID = 'gpt-4o';
+const GPT_4O_ID = 'gpt-4o';
+
+export const DEFAULT_OPENAI_MODEL_ID = GPT_4O_ID;
 
 export interface OpenAIModelPreset {
     id: string;
@@ -32,8 +34,8 @@ export interface OpenAIModelPreset {
 }
 
 export const OPENAI_MODEL_PRESETS: readonly OpenAIModelPreset[] = [
-    { id: DEFAULT_OPENAI_MODEL_ID, name: 'GPT-4o',      contextSize: 128_000, listPrice: { input: 2.50, cached: 1.25,  output: 10.00 } },
-    { id: 'gpt-4o-mini',           name: 'GPT-4o mini', contextSize: 128_000, listPrice: { input: 0.15, cached: 0.075, output: 0.60 } }
+    { id: GPT_4O_ID,     name: 'GPT-4o',      contextSize: 128_000, listPrice: { input: 2.50, cached: 1.25,  output: 10.00 } },
+    { id: 'gpt-4o-mini', name: 'GPT-4o mini', contextSize: 128_000, listPrice: { input: 0.15, cached: 0.075, output: 0.60 } }
 ];
 
 export class OpenAIProvider implements LLMProvider {

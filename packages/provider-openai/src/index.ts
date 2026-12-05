@@ -9,6 +9,7 @@ import {
     LLMModelDefinition,
     LLMPricingRates,
     LLMProbeResult,
+    pairToolCallIds,
     prepareSchema,
     probeJson,
     readSseData
@@ -111,7 +112,7 @@ export class OpenAIProvider implements LLMProvider {
             messages.push({ role: 'system', content: systemInstruction });
         }
 
-        for (const con of contents) {
+        for (const con of pairToolCallIds(contents)) {
             const role = con.role === 'model' ? 'assistant' : con.role;
 
             if (role === 'user') {
@@ -144,7 +145,7 @@ export class OpenAIProvider implements LLMProvider {
                 if (p.thought) continue; // OpenAI has no analogue for thought parts.
                 if (p.functionCall) {
                     toolCalls.push({
-                        id: p.functionCall.id || `call_${toolCalls.length}_${p.functionCall.name}`,
+                        id: p.functionCall.id,
                         type: 'function',
                         function: {
                             name: p.functionCall.name,

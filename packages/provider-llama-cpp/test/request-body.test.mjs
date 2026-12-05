@@ -177,6 +177,19 @@ describe('LlamaCppProvider request body', () => {
         }
     });
 
+    it('pairs tool calls and results without ids by position', async () => {
+        chatBodies = [];
+        const contents = [
+            { role: 'user', parts: [{ text: 'Go' }] },
+            { role: 'model', parts: [{ functionCall: { name: 'look', args: {} } }, { functionCall: { name: 'walk', args: {} } }] },
+            { role: 'user', parts: [{ functionResponse: { name: 'look', response: { ok: true } } }, { functionResponse: { name: 'walk', response: { ok: true } } }] }
+        ];
+        for await (const _ of new LlamaCppProvider().generateContentStream({ baseUrl: BASE_URL, modelId: 'test-model' }, contents, '', {})) { /* drain */ }
+        const [, assistant, ...tools] = chatBodies[0].messages;
+        assert.deepEqual(assistant.tool_calls.map(c => c.id), ['call_0_0', 'call_0_1']);
+        assert.deepEqual(tools.map(t => t.tool_call_id), ['call_0_0', 'call_0_1']);
+    });
+
     it('yields the streamed text and usage', async () => {
         const { chunks } = await generate();
         assert.deepEqual(chunks.filter(c => c.text !== undefined), [{ text: 'Hi' }]);

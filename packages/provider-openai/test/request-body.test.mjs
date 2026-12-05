@@ -120,6 +120,28 @@ describe('OpenAIProvider request body', () => {
         });
     });
 
+    it('pairs tool calls and results without ids by position', async () => {
+        chatRequests = [];
+        const contents = [
+            { role: 'user', parts: [{ text: 'Go' }] },
+            { role: 'model', parts: [{ functionCall: { name: 'look', args: { at: 'door' } } }, { functionCall: { name: 'walk', args: {} } }] },
+            { role: 'user', parts: [{ functionResponse: { name: 'look', response: { seen: 'door' } } }, { functionResponse: { name: 'walk', response: 'ok' } }] }
+        ];
+        for await (const _ of new OpenAIProvider().generateContentStream({ baseUrl: BASE_URL }, contents, '', {})) { /* drain */ }
+        assert.deepEqual(chatRequests[0].body.messages.slice(1), [
+            {
+                role: 'assistant',
+                content: null,
+                tool_calls: [
+                    { id: 'call_0_0', type: 'function', function: { name: 'look', arguments: '{"at":"door"}' } },
+                    { id: 'call_0_1', type: 'function', function: { name: 'walk', arguments: '{}' } }
+                ]
+            },
+            { role: 'tool', tool_call_id: 'call_0_0', content: '{"seen":"door"}' },
+            { role: 'tool', tool_call_id: 'call_0_1', content: 'ok' }
+        ]);
+    });
+
     it('yields the streamed text and usage', async () => {
         const { chunks } = await generate();
         assert.deepEqual(chunks.filter(c => c.text !== undefined), [{ text: 'Hi' }]);

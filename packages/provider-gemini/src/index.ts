@@ -24,7 +24,8 @@ import {
     LLMGenerateConfig,
     LLMStreamChunk,
     LLMModelDefinition,
-    LLMCacheInfo
+    LLMCacheInfo,
+    withoutThoughtSignatures
 } from '@hcs/llm-core';
 import { EmptyEnumRestorer, restoreEmptyEnumArgs, restoreEmptyEnums, rewriteEmptyEnums, rewriteToolParameters } from './empty-enum.js';
 
@@ -94,7 +95,8 @@ export class GeminiProvider implements LLMProvider {
         const result: Part & { thought?: boolean; thoughtSignature?: string } = {};
         if (part.text !== undefined) result.text = part.text;
         if (part.thought) result.thought = part.thought;
-        if (part.thoughtSignature) result.thoughtSignature = part.thoughtSignature;
+        // Gemini's own signatures are bare base64; another provider's carry its `name:` prefix and Gemini rejects them.
+        if (part.thoughtSignature && !part.thoughtSignature.includes(':')) result.thoughtSignature = part.thoughtSignature;
         if (part.functionCall) {
             result.functionCall = {
                 name: part.functionCall.name,
@@ -395,6 +397,7 @@ export class GeminiProvider implements LLMProvider {
                             thought: extPart.thought,
                             thoughtSignature: extPart.thoughtSignature,
                             functionCall: fc ? {
+                                ...(fc.id ? { id: fc.id } : {}),
                                 name: fc.name ?? '',
                                 args: (fc.args ?? {}) as Record<string, unknown>
                             } : undefined,
@@ -425,14 +428,7 @@ export class GeminiProvider implements LLMProvider {
     }
 
     getPreview(contents: LLMContent[]): LLMContent[] {
-        return contents.map(content => ({
-            ...content,
-            parts: content.parts.map(part => {
-                const newPart = { ...part };
-                delete newPart.thoughtSignature;
-                return newPart;
-            })
-        }));
+        return withoutThoughtSignatures(contents);
     }
 
     async sendMessageStream(

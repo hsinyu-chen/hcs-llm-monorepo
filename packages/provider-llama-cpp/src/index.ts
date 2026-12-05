@@ -10,6 +10,7 @@ import {
     LLMCacheInfo,
     LLMProbeResult,
     LLMProbeSampling,
+    pairToolCallIds,
     prepareSchema,
     probeJson,
     readSseData
@@ -356,7 +357,7 @@ export class LlamaCppProvider implements LLMProvider {
         const messages: any[] = [];
         if (systemInstruction) messages.push({ role: 'system', content: systemInstruction });
 
-        for (const con of contents) {
+        for (const con of pairToolCallIds(contents)) {
             const role = con.role === 'model' ? 'assistant' : con.role;
 
             if (role === 'user') {
@@ -384,7 +385,7 @@ export class LlamaCppProvider implements LLMProvider {
                 if (p.thought) continue;
                 if (p.functionCall) {
                     toolCalls.push({
-                        id: p.functionCall.id || `call_${toolCalls.length}_${p.functionCall.name}`,
+                        id: p.functionCall.id,
                         type: 'function',
                         function: {
                             name: p.functionCall.name,

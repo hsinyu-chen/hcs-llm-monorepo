@@ -10,7 +10,9 @@ import {
     LLMCacheInfo,
     LLMProbeResult,
     LLMProbeSampling,
-    probeJson
+    prepareSchema,
+    probeJson,
+    readSseData
 } from '@hcs/llm-core';
 
 interface LlamaCppToolCallAccumulator {
@@ -560,7 +562,7 @@ export class LlamaCppProvider implements LLMProvider {
                     json_schema: {
                         name: 'structured_output',
                         strict: true,
-                        schema: this.prepareSchema(config.responseSchema)
+                        schema: prepareSchema(config.responseSchema)
                     }
                 }
             } : {}),
@@ -606,77 +608,60 @@ export class LlamaCppProvider implements LLMProvider {
         }
         if (!response.body) throw new Error('No response body');
 
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
         const toolCallAcc: Record<number, LlamaCppToolCallAccumulator> = {};
 
-        try {
-            while (true) {
-                const { done, value } = await reader.read();
-                if (value) buffer += decoder.decode(value, { stream: true });
-                if (done && buffer.trim()) buffer += '\n';
+        for await (const payload of readSseData(response.body)) {
+            try {
+                const data = JSON.parse(payload);
+                const delta = data.choices?.[0]?.delta;
+                const finishReason = data.choices?.[0]?.finish_reason;
+                if (delta?.content) yield { text: delta.content };
+                if (delta?.reasoning_content) yield { text: delta.reasoning_content, thought: true };
 
-                const lines = buffer.split('\n');
-                buffer = lines.pop() || '';
-
-                for (const line of lines) {
-                    const trimmed = line.trim();
-                    if (!trimmed || trimmed === 'data: [DONE]' || !trimmed.startsWith('data: ')) continue;
-                    try {
-                        const data = JSON.parse(trimmed.slice(6));
-                        const delta = data.choices?.[0]?.delta;
-                        const finishReason = data.choices?.[0]?.finish_reason;
-                        if (delta?.content) yield { text: delta.content };
-                        if (delta?.reasoning_content) yield { text: delta.reasoning_content, thought: true };
-
-                        if (Array.isArray(delta?.tool_calls)) {
-                            for (const tc of delta.tool_calls) {
-                                const idx = tc.index ?? 0;
-                                const acc = toolCallAcc[idx] ??= { id: '', name: '', argsBuffer: '' };
-                                if (tc.id) acc.id = tc.id;
-                                if (tc.function?.name) acc.name = tc.function.name;
-                                if (tc.function?.arguments) acc.argsBuffer += tc.function.arguments;
-                            }
-                        }
-
-                        if (finishReason === 'tool_calls' || (finishReason && Object.keys(toolCallAcc).length > 0)) {
-                            for (const acc of Object.values(toolCallAcc)) {
-                                yield { functionCall: this.finalizeToolCall(acc) };
-                            }
-                            for (const k of Object.keys(toolCallAcc)) delete toolCallAcc[k as unknown as number];
-                        }
-
-                        if (data.usage || data.timings || data.prompt_progress) {
-                            const usage = data.usage;
-                            const timings = data.timings;
-                            const progress = data.prompt_progress;
-                            yield {
-                                usageMetadata: {
-                                    prompt: (timings?.prompt_n !== undefined
-                                        ? (timings.prompt_n + (timings.cache_n || 0))
-                                        : (usage?.prompt_tokens ?? progress?.total)) || 0,
-                                    candidates: (timings?.predicted_n ?? usage?.completion_tokens) || 0,
-                                    cached: (timings?.cache_n ?? usage?.prompt_tokens_details?.cached_tokens ?? progress?.cache) || 0,
-                                    promptSpeed: timings?.prompt_per_second ?? (progress?.time_ms ? (progress.processed / (progress.time_ms / 1000)) : undefined),
-                                    completionSpeed: timings?.predicted_per_second,
-                                    promptProgress: progress && progress.total > 0 ? (progress.processed / progress.total) : undefined,
-                                    promptTotal: progress?.total,
-                                    promptProcessed: progress?.processed,
-                                    promptCache: progress?.cache
-                                }
-                            };
-                        }
-                    } catch {}
+                if (Array.isArray(delta?.tool_calls)) {
+                    for (const tc of delta.tool_calls) {
+                        const idx = tc.index ?? 0;
+                        const acc = toolCallAcc[idx] ??= { id: '', name: '', argsBuffer: '' };
+                        if (tc.id) acc.id = tc.id;
+                        if (tc.function?.name) acc.name = tc.function.name;
+                        if (tc.function?.arguments) acc.argsBuffer += tc.function.arguments;
+                    }
                 }
-                if (done) break;
-            }
 
-            // Flush any remaining tool_calls if the stream ended without a finish_reason event.
-            for (const acc of Object.values(toolCallAcc)) {
-                yield { functionCall: this.finalizeToolCall(acc) };
-            }
-        } finally { reader.releaseLock(); }
+                if (finishReason === 'tool_calls' || (finishReason && Object.keys(toolCallAcc).length > 0)) {
+                    for (const acc of Object.values(toolCallAcc)) {
+                        yield { functionCall: this.finalizeToolCall(acc) };
+                    }
+                    for (const k of Object.keys(toolCallAcc)) delete toolCallAcc[k as unknown as number];
+                }
+
+                if (data.usage || data.timings || data.prompt_progress) {
+                    const usage = data.usage;
+                    const timings = data.timings;
+                    const progress = data.prompt_progress;
+                    yield {
+                        usageMetadata: {
+                            prompt: (timings?.prompt_n !== undefined
+                                ? (timings.prompt_n + (timings.cache_n || 0))
+                                : (usage?.prompt_tokens ?? progress?.total)) || 0,
+                            candidates: (timings?.predicted_n ?? usage?.completion_tokens) || 0,
+                            cached: (timings?.cache_n ?? usage?.prompt_tokens_details?.cached_tokens ?? progress?.cache) || 0,
+                            promptSpeed: timings?.prompt_per_second ?? (progress?.time_ms ? (progress.processed / (progress.time_ms / 1000)) : undefined),
+                            completionSpeed: timings?.predicted_per_second,
+                            promptProgress: progress && progress.total > 0 ? (progress.processed / progress.total) : undefined,
+                            promptTotal: progress?.total,
+                            promptProcessed: progress?.processed,
+                            promptCache: progress?.cache
+                        }
+                    };
+                }
+            } catch {}
+        }
+
+        // Flush any remaining tool_calls if the stream ended without a finish_reason event.
+        for (const acc of Object.values(toolCallAcc)) {
+            yield { functionCall: this.finalizeToolCall(acc) };
+        }
 
         if (snapshotName === undefined) return;
         // No await between the abort check and the record: the request pool lets the next
@@ -926,25 +911,5 @@ export class LlamaCppProvider implements LLMProvider {
             clearTimeout(timer);
             signal?.removeEventListener('abort', onAbort);
         }
-    }
-
-    private prepareSchema(schema: any): any {
-        if (!schema || typeof schema !== 'object') return schema;
-        const result = JSON.parse(JSON.stringify(schema)); 
-        const process = (obj: any) => {
-            if (obj.type === 'object' && obj.properties) {
-                obj.additionalProperties = false;
-                obj.required = Object.keys(obj.properties);
-                for (const key in obj.properties) process(obj.properties[key]);
-            } else if (obj.type === 'array' && obj.items) {
-                process(obj.items);
-            }
-            delete obj.title;
-            delete obj.description;
-            delete obj.default;
-            delete obj.$schema;
-        };
-        process(result);
-        return result;
     }
 }

@@ -9,7 +9,9 @@ import {
     LLMModelDefinition,
     LLMPricingRates,
     LLMProbeResult,
-    probeJson
+    prepareSchema,
+    probeJson,
+    readSseData
 } from '@hcs/llm-core';
 
 interface OpenAIToolCallAccumulator {
@@ -252,7 +254,7 @@ export class OpenAIProvider implements LLMProvider {
                     json_schema: {
                         name: 'structured_output',
                         strict: true,
-                        schema: this.prepareSchema(config.responseSchema)
+                        schema: prepareSchema(config.responseSchema)
                     }
                 },
             } : {}),
@@ -283,75 +285,55 @@ export class OpenAIProvider implements LLMProvider {
 
             if (!response.body) throw new Error('No response body from server.');
 
-            const reader = response.body.getReader();
-            const decoder = new TextDecoder();
-            let buffer = '';
             const toolCallAcc: Record<number, OpenAIToolCallAccumulator> = {};
 
-            try {
-                while (true) {
-                    const { done, value } = await reader.read();
-                    if (done) break;
+            for await (const payload of readSseData(response.body)) {
+                try {
+                    const data = JSON.parse(payload);
+                    const delta = data.choices?.[0]?.delta;
+                    const finishReason = data.choices?.[0]?.finish_reason;
 
-                    buffer += decoder.decode(value, { stream: true });
-                    const lines = buffer.split('\n');
-                    buffer = lines.pop() || '';
-
-                    for (const line of lines) {
-                        const trimmed = line.trim();
-                        if (!trimmed || trimmed === 'data: [DONE]') continue;
-                        if (!trimmed.startsWith('data: ')) continue;
-
-                        try {
-                            const data = JSON.parse(trimmed.slice(6));
-                            const delta = data.choices?.[0]?.delta;
-                            const finishReason = data.choices?.[0]?.finish_reason;
-
-                            if (delta?.content) {
-                                yield { text: delta.content };
-                            }
-
-                            if (delta?.reasoning_content) {
-                                yield { text: delta.reasoning_content, thought: true };
-                            }
-
-                            if (Array.isArray(delta?.tool_calls)) {
-                                for (const tc of delta.tool_calls) {
-                                    const idx = tc.index ?? 0;
-                                    const acc = toolCallAcc[idx] ??= { id: '', name: '', argsBuffer: '' };
-                                    if (tc.id) acc.id = tc.id;
-                                    if (tc.function?.name) acc.name = tc.function.name;
-                                    if (tc.function?.arguments) acc.argsBuffer += tc.function.arguments;
-                                }
-                            }
-
-                            if (finishReason === 'tool_calls' || (finishReason && Object.keys(toolCallAcc).length > 0)) {
-                                for (const acc of Object.values(toolCallAcc)) {
-                                    yield { functionCall: this.finalizeToolCall(acc) };
-                                }
-                                for (const k of Object.keys(toolCallAcc)) delete toolCallAcc[k as unknown as number];
-                            }
-
-                            if (data.usage) {
-                                const usage = data.usage;
-                                yield {
-                                    usageMetadata: {
-                                        prompt: usage.prompt_tokens || 0,
-                                        candidates: usage.completion_tokens || 0,
-                                        cached: usage.prompt_tokens_details?.cached_tokens || 0
-                                    }
-                                };
-                            }
-                        } catch {}
+                    if (delta?.content) {
+                        yield { text: delta.content };
                     }
-                }
 
-                // Flush any remaining tool_calls if the stream ended without a finish_reason event.
-                for (const acc of Object.values(toolCallAcc)) {
-                    yield { functionCall: this.finalizeToolCall(acc) };
-                }
-            } finally {
-                reader.releaseLock();
+                    if (delta?.reasoning_content) {
+                        yield { text: delta.reasoning_content, thought: true };
+                    }
+
+                    if (Array.isArray(delta?.tool_calls)) {
+                        for (const tc of delta.tool_calls) {
+                            const idx = tc.index ?? 0;
+                            const acc = toolCallAcc[idx] ??= { id: '', name: '', argsBuffer: '' };
+                            if (tc.id) acc.id = tc.id;
+                            if (tc.function?.name) acc.name = tc.function.name;
+                            if (tc.function?.arguments) acc.argsBuffer += tc.function.arguments;
+                        }
+                    }
+
+                    if (finishReason === 'tool_calls' || (finishReason && Object.keys(toolCallAcc).length > 0)) {
+                        for (const acc of Object.values(toolCallAcc)) {
+                            yield { functionCall: this.finalizeToolCall(acc) };
+                        }
+                        for (const k of Object.keys(toolCallAcc)) delete toolCallAcc[k as unknown as number];
+                    }
+
+                    if (data.usage) {
+                        const usage = data.usage;
+                        yield {
+                            usageMetadata: {
+                                prompt: usage.prompt_tokens || 0,
+                                candidates: usage.completion_tokens || 0,
+                                cached: usage.prompt_tokens_details?.cached_tokens || 0
+                            }
+                        };
+                    }
+                } catch {}
+            }
+
+            // Flush any remaining tool_calls if the stream ended without a finish_reason event.
+            for (const acc of Object.values(toolCallAcc)) {
+                yield { functionCall: this.finalizeToolCall(acc) };
             }
         } catch (error) {
             console.error('OpenAI generation failed:', error);
@@ -371,25 +353,5 @@ export class OpenAIProvider implements LLMProvider {
             catch { parsed = { _raw: acc.argsBuffer }; }
         }
         return { id: acc.id || undefined, name: acc.name, args: parsed };
-    }
-
-    private prepareSchema(schema: any): any {
-        if (!schema || typeof schema !== 'object') return schema;
-        const result = JSON.parse(JSON.stringify(schema)); 
-        const process = (obj: any) => {
-            if (obj.type === 'object' && obj.properties) {
-                obj.additionalProperties = false;
-                obj.required = Object.keys(obj.properties);
-                for (const key in obj.properties) process(obj.properties[key]);
-            } else if (obj.type === 'array' && obj.items) {
-                process(obj.items);
-            }
-            delete obj.title;
-            delete obj.description;
-            delete obj.default;
-            delete obj.$schema;
-        };
-        process(result);
-        return result;
     }
 }

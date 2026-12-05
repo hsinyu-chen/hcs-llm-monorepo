@@ -41,8 +41,8 @@
                 <label for="providerSelect">{{ i18n().settings.provider }}</label>
                 <select id="providerSelect" [ngModel]="editingConfig()!.provider"
                     (ngModelChange)="onProviderChange($event)">
-                    @for (p of providers; track p.id) {
-                    <option [value]="p.id">{{ p.name }}</option>
+                    @for (p of providerOptions(); track p.id) {
+                    <option [value]="p.id" [disabled]="p.disabled">{{ p.name }}</option>
                     }
                 </select>
             </div>

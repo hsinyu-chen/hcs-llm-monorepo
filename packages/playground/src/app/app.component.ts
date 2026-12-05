@@ -6,8 +6,8 @@ import { LLMSettingsComponent } from '@hcs/llm-angular-settings';
 import { GeminiProvider } from '@hcs/llm-provider-gemini';
 import { GeminiConfigComponent } from '@hcs/llm-angular-ui-gemini';
 
-import { OpenAIProvider } from '@hcs/llm-provider-openai';
-import { OpenAIConfigComponent } from '@hcs/llm-angular-ui-openai';
+import { OpenAIProvider, OpenAIResponsesProvider } from '@hcs/llm-provider-openai';
+import { OpenAIConfigComponent, OpenAIResponsesConfigComponent } from '@hcs/llm-angular-ui-openai';
 
 import { LlamaCppProvider } from '@hcs/llm-provider-llama-cpp';
 import { LlamaConfigComponent } from '@hcs/llm-angular-ui-llama-cpp';
@@ -44,6 +44,10 @@ export class AppComponent implements OnInit {
     const openai = new OpenAIProvider();
     this.registry.register(openai);
     this.registry.registerUIComponent(openai.settingsComponentId, OpenAIConfigComponent);
+
+    const openaiResponses = new OpenAIResponsesProvider();
+    this.registry.register(openaiResponses);
+    this.registry.registerUIComponent(openaiResponses.settingsComponentId, OpenAIResponsesConfigComponent);
 
     // 3. Register Llama.cpp
     const llama = new LlamaCppProvider();

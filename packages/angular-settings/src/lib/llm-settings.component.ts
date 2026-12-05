@@ -57,12 +57,21 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
     
     private unsubscribe?: () => void;
 
-    // Available Providers (could also be fetched from registry)
-    providers = [
-        { id: 'gemini', name: 'Google Gemini' },
-        { id: 'openai', name: 'OpenAI / Web-API' },
-        { id: 'llama.cpp', name: 'Llama.cpp (Local)' }
-    ];
+    private static readonly PROVIDER_DISPLAY_NAMES: Record<string, string> = {
+        'gemini': 'Google Gemini',
+        'openai': 'OpenAI-compatible (Chat Completions)',
+        'openai-responses': 'OpenAI (Responses API)',
+        'llama.cpp': 'Llama.cpp (Local)'
+    };
+
+    /** The registered providers; a profile whose provider is not registered adds it as a disabled entry. */
+    providerOptions = computed(() => {
+        const registered = this.manager.getRegistry().listProviders();
+        const options = registered.map(id => ({ id, name: LLMSettingsComponent.PROVIDER_DISPLAY_NAMES[id] ?? id, disabled: false }));
+        const current = this.editingConfig()?.provider;
+        if (current && !registered.includes(current)) options.push({ id: current, name: current, disabled: true });
+        return options;
+    });
 
     // List of configs - we manually sync with storage since it's now pure TS
     configs = signal<LLMConfig[]>([]);

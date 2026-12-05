@@ -4,6 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS } from '@hcs/llm-angular-common';
 import { DEFAULT_OPENAI_MODEL_ID, OPENAI_DEFAULT_REASONING_EFFORT, OPENAI_MODEL_PRESETS } from '@hcs/llm-provider-openai';
 
+export * from './responses-config.js';
+
 @Component({
   selector: 'hcs-openai-config',
   standalone: true,

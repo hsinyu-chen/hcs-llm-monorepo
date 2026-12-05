@@ -11,9 +11,17 @@ import {
     LLMProbeResult,
     pairToolCallIds,
     prepareSchema,
-    probeJson,
     readSseData
 } from '@hcs/llm-core';
+import {
+    authHeaders,
+    blankToUndefined,
+    estimateTokens,
+    normalizeBaseUrl,
+    parseToolArguments,
+    probeModels,
+    profileRates
+} from './shared.js';
 
 interface OpenAIToolCallAccumulator {
     id: string;
@@ -46,20 +54,16 @@ export class OpenAIProvider implements LLMProvider {
     settingsComponentId = 'openai-settings';
 
     private extractConfig(config: LLMProviderConfig) {
-        const cleanStr = (val: any) => (typeof val === 'string' && val.trim() === '') ? undefined : val;
         const settings = config.additionalSettings || {};
 
         return {
-            baseUrl: (config.baseUrl ?? '').trim().replace(/\/+$/, '') || 'https://api.openai.com/v1',
+            baseUrl: normalizeBaseUrl(config.baseUrl),
             apiKey: (config.apiKey ?? '').trim(),
-            modelId: cleanStr(config.modelId) || DEFAULT_OPENAI_MODEL_ID,
-            temperature: cleanStr(config.temperature) as number | undefined,
-            frequencyPenalty: cleanStr(config.frequency_penalty) as number | undefined,
-            presencePenalty: cleanStr(config.presence_penalty) as number | undefined,
-            maxOutputTokens: cleanStr(config.maxOutputTokens) as number | undefined,
-            inputPrice: cleanStr(config.inputPrice) as number | undefined,
-            cacheInputPrice: cleanStr(config.cacheInputPrice) as number | undefined,
-            outputPrice: cleanStr(config.outputPrice) as number | undefined,
+            modelId: blankToUndefined(config.modelId) || DEFAULT_OPENAI_MODEL_ID,
+            temperature: blankToUndefined(config.temperature),
+            frequencyPenalty: blankToUndefined(config.frequency_penalty),
+            presencePenalty: blankToUndefined(config.presence_penalty),
+            maxOutputTokens: blankToUndefined(config.maxOutputTokens),
             useChatTemplateKwargs: (settings['useChatTemplateKwargs'] === undefined ? false : settings['useChatTemplateKwargs']) as boolean,
             enableThinking: (settings['enableThinking'] === undefined ? false : settings['enableThinking']) as boolean,
             reasoningEffort: (settings['reasoningEffort'] === undefined ? OPENAI_DEFAULT_REASONING_EFFORT : settings['reasoningEffort']) as string
@@ -68,11 +72,6 @@ export class OpenAIProvider implements LLMProvider {
 
     isConfigured(config: LLMProviderConfig): boolean {
         return !!(config.baseUrl && config.baseUrl.trim());
-    }
-
-    /** Local OpenAI-compatible servers need no key; a service that does answers 401. */
-    private authHeaders(apiKey: string): Record<string, string> {
-        return apiKey ? { 'Authorization': `Bearer ${apiKey}` } : {};
     }
 
     getCapabilities(config?: LLMProviderConfig): LLMProviderCapabilities {
@@ -168,11 +167,7 @@ export class OpenAIProvider implements LLMProvider {
 
     getAvailableModels(config: LLMProviderConfig): LLMModelDefinition[] | Promise<LLMModelDefinition[]> {
         const c = this.extractConfig(config);
-        const rates = () => ({
-            input: c.inputPrice ?? 0,
-            cached: c.cacheInputPrice ?? 0,
-            output: c.outputPrice ?? 0
-        });
+        const rates = () => profileRates(config);
 
         // Known public OpenAI context sizes. Pricing is intentionally left to
         // user-entered values because the OpenAI provider is used for any
@@ -202,18 +197,7 @@ export class OpenAIProvider implements LLMProvider {
     /** Lists `{baseUrl}/models` as given; the caller decides whether to retry with `/v1` appended. */
     async probe(config: LLMProviderConfig, opts: { signal?: AbortSignal } = {}): Promise<LLMProbeResult> {
         const c = this.extractConfig(config);
-        const res = await probeJson(`${c.baseUrl}/models`, { headers: this.authHeaders(c.apiKey) }, opts.signal);
-        if (!res.ok) return res;
-
-        const data = res.json && typeof res.json === 'object' ? (res.json as { data?: unknown }).data : undefined;
-        if (!Array.isArray(data)) return { ok: false, reason: 'not-this-server', message: res.snippet };
-
-        return {
-            ok: true,
-            models: data
-                .filter((m): m is { id: string } => typeof m?.id === 'string')
-                .map(m => ({ id: m.id }))
-        };
+        return probeModels(c.baseUrl, c.apiKey, opts.signal);
     }
 
     async *generateContentStream(
@@ -273,7 +257,7 @@ export class OpenAIProvider implements LLMProvider {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    ...this.authHeaders(c.apiKey)
+                    ...authHeaders(c.apiKey)
                 },
                 body: JSON.stringify(requestBody),
                 signal: config.signal
@@ -342,17 +326,13 @@ export class OpenAIProvider implements LLMProvider {
         }
     }
 
-    async countTokens(providerConfig: LLMProviderConfig, _modelId: string, contents: LLMContent[]): Promise<number> {
-        const text = contents.flatMap(c => c.parts).map(p => p.text || '').join('\n');
-        return Math.ceil(text.length / 4);
+    async countTokens(_providerConfig: LLMProviderConfig, _modelId: string, contents: LLMContent[]): Promise<number> {
+        return estimateTokens(contents);
     }
 
     private finalizeToolCall(acc: OpenAIToolCallAccumulator): LLMFunctionCall {
-        let parsed: Record<string, unknown> = {};
-        if (acc.argsBuffer) {
-            try { parsed = JSON.parse(acc.argsBuffer); }
-            catch { parsed = { _raw: acc.argsBuffer }; }
-        }
-        return { id: acc.id || undefined, name: acc.name, args: parsed };
+        return { id: acc.id || undefined, name: acc.name, args: parseToolArguments(acc.argsBuffer) };
     }
 }
+
+export * from './responses.js';

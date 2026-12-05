@@ -90,7 +90,7 @@ import {
               <label for="responsesMaxTokens">{{ i18n().settings.maxTokens }}</label>
               <input id="responsesMaxTokens" type="number" step="128" min="1" [placeholder]="i18n().settings.serverDefault"
                      [(ngModel)]="config.settings.maxOutputTokens" (ngModelChange)="configChanged.emit()">
-              <small class="field-hint">{{ i18n().settings.maxTokensIncludesThinking }}</small>
+              <small class="field-hint">{{ i18n().settings.maxTokensIncludesReasoning }}</small>
           </div>
       </div>
     </div>

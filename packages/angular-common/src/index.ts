@@ -74,6 +74,7 @@ export interface LLMTranslations {
         /** Choice that leaves a setting unset, so the API's own default applies. */
         apiDefault: string;
         maxTokensIncludesThinking: string;
+        maxTokensIncludesReasoning: string;
     }
 }
 
@@ -131,7 +132,8 @@ export const DEFAULT_LLM_TRANSLATIONS: LLMTranslations = {
         maxTokens: 'Max Tokens:',
         serverDefault: 'Server default',
         apiDefault: 'API default',
-        maxTokensIncludesThinking: 'On llama-server this limit also counts thinking tokens.'
+        maxTokensIncludesThinking: 'On llama-server this limit also counts thinking tokens.',
+        maxTokensIncludesReasoning: 'This limit also counts reasoning tokens.'
     }
 };
 
@@ -184,6 +186,7 @@ export const ZH_LLM_TRANSLATIONS: LLMTranslations = {
         maxTokens: '最大 Token 數 (Max Tokens):',
         serverDefault: '伺服器預設',
         apiDefault: 'API 預設',
-        maxTokensIncludesThinking: '在 llama-server 上，這個上限也包含思考的 token。'
+        maxTokensIncludesThinking: '在 llama-server 上，這個上限也包含思考的 token。',
+        maxTokensIncludesReasoning: '這個上限也包含推理 token。'
     }
 };

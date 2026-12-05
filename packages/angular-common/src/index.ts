@@ -187,6 +187,6 @@ export const ZH_LLM_TRANSLATIONS: LLMTranslations = {
         serverDefault: '伺服器預設',
         apiDefault: 'API 預設',
         maxTokensIncludesThinking: '在 llama-server 上，這個上限也包含思考的 token。',
-        maxTokensIncludesReasoning: '這個上限也包含推理 token。'
+        maxTokensIncludesReasoning: '這個上限也包含推理的 token。'
     }
 };

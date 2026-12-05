@@ -14,12 +14,54 @@ This repository provides a decoupled architecture for managing multiple LLM prov
 - **Centralized UI Styling**: Unified style inheritance for all provider configuration components via the settings orchestrator.
 - **Multi-Profile Management**: Support for multiple independent configuration profiles persisted via IndexedDB.
 
+## Upgrade notes
+
+Changes after `8171382` (merge of #10) that a consumer can notice. A breaking change needs a change in the consumer's code, settings or runtime to keep working; a behavior change gives a different result with no change needed.
+
+### Breaking changes
+
+- **Explicit context caching is answered per model.** Gemini 4 models have no explicit cache: `GeminiProvider.getCapabilities(config)` reports `supportsContextCaching: false` for them, including a config with no `modelId` (the default is now a Gemini 4 model), and `createCache` returns `null` without a request. Decide whether to cache from `provider.getCapabilities(config)` rather than from a user setting alone. `LLMProviderRegistry.getCapabilities(name)` passes no config and keeps answering for the provider as a whole, so it cannot answer this.
+- **`@google/genai` 3.x.** `@hcs/llm-provider-gemini` depends on `@google/genai` `^3.7.0` and pins the `v1beta` API, which the cache endpoints need. A consumer that compiles the package from source against its own copy of the SDK needs at least 3.3.0 (`ThinkingLevel.XHIGH`).
+- **Node 22.** `@google/genai` 3.x requires Node 22 when the Gemini provider runs on Node.
+- **`LLMTranslations.settings` has two more required keys**, `apiDefault` and `maxTokensIncludesReasoning`. A translation object built by spreading `DEFAULT_LLM_TRANSLATIONS` picks them up; one written out in full needs them added.
+- **`LLMSettingsComponent.providers` is gone.** The settings component exposes `providerOptions`, a computed list of the registered providers; code that read `providers` reads `providerOptions`.
+
+### Behavior changes
+
+Gemini
+
+- The default model is `gemini-4-hydrogen`; a config with no `modelId` moves to it, at a higher price than the previous default.
+- The model list holds `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon` and the Gemini 3.x and 2.5 models still offered. Retired ids are gone from the list; a config that stores one is sent as an unlisted model.
+- With no thinking level set, the request carries the lowest level the model allows. `xhigh` is sent where the model accepts it and lowered to the nearest allowed level elsewhere. Gemini 2.5 models receive their thinking budget.
+- No penalties are sent: every listed model rejects them. Unlisted models older than 2.5 no longer get a default penalty of 0.2.
+- An enum that contains the empty string is sent with a substitute value and restored in the response, so the schema no longer fails with 400.
+- Thought signatures written by another provider are dropped from the request; a returned `functionCall` carries its `id`.
+- The Gemini settings component hides the cache switch for models without an explicit cache and has no penalty fields.
+
+OpenAI
+
+- **New provider: `OpenAIResponsesProvider`** (`providerName: 'openai-responses'`, settings component `OpenAIResponsesConfigComponent` under `settingsComponentId` `'openai-responses-settings'`), on the OpenAI Responses API. It needs an API key and keeps reasoning across tool calls. Use it for models on api.openai.com from GPT-5.4 onward, which cannot combine tools and reasoning on Chat Completions. Register it the same way as the other providers.
+- The existing `'openai'` provider is shown as `OpenAI-compatible (Chat Completions)`. Its presets are `gpt-4o` and `gpt-4o-mini`; `DEFAULT_OPENAI_MODEL_ID` and `OPENAI_MODEL_PRESETS` are exported. A config that stores a removed preset is shown as a `Custom:` entry with the prices it holds.
+- The settings dropdown lists only registered providers, plus a disabled entry for a stored provider that is not registered.
+
+Tool calls
+
+- The two OpenAI providers and the llama.cpp provider pair tool calls and results that carry no id by position, so such histories no longer lose the pairing. A result without an id takes the next call of the preceding model turn that no result has claimed by id.
+- The OpenAI-compatible provider reads a final stream line that has no trailing newline, as the llama.cpp provider already did.
+- `@hcs/llm-core` exports the helpers the providers share: `readSseData`, `prepareSchema`, `pairToolCallIds`, `parseToolArguments`, `toolResultPayload` and `withoutThoughtSignatures`.
+
+llama.cpp
+
+- The provider swaps chat snapshots in and out of slot 0. `createCache`, `getCache` and `deleteCache` touch only the provider's own record; `deleteAllCaches` deletes nothing on the server and returns 0.
+- The provider does not queue requests for slot 0. Send one request at a time to each server for snapshot swapping to pay off.
+- "Persist Slot to Disk" is on when unset, so a profile that never touched it starts writing slot files on the server (each as large as the chat's state). A server started without `--slot-save-path` only logs a warning and generation goes on.
+
 ## Module Structure
 
 ### Core (Logic Layer)
 - `@hcs/llm-core`: Interfaces, provider registry, manager, and base storage logic.
 - `@hcs/llm-provider-gemini`: Logic for Google Gemini integration.
-- `@hcs/llm-provider-openai`: Logic for OpenAI and compatible endpoints.
+- `@hcs/llm-provider-openai`: Logic for the OpenAI Responses API and for OpenAI-compatible Chat Completions endpoints.
 - `@hcs/llm-provider-llama-cpp`: Logic for Llama.cpp server integration.
 
 ### Angular (UI Layer)

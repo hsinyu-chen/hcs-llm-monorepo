@@ -10,6 +10,7 @@ const USAGE = { promptTokenCount: 3, candidatesTokenCount: 1, cachedContentToken
 const encoder = new TextEncoder();
 
 let originalFetch;
+let urls;
 let bodies;
 let respond;
 
@@ -39,11 +40,13 @@ function textOf(chunks) {
 
 beforeEach(() => {
     originalFetch = globalThis.fetch;
+    urls = [];
     bodies = [];
     respond = () => sseResponse(candidateResponse([{ text: '{}' }], 'STOP'));
     globalThis.fetch = async (input, init = {}) => {
         const url = String(input);
         if (url.includes(STREAM_PATH) && init.method === 'POST') {
+            urls.push(url);
             bodies.push(JSON.parse(init.body));
             return respond();
         }
@@ -209,5 +212,12 @@ describe('GeminiProvider empty enum values in tool parameters', () => {
         assert.deepEqual(body.tools[0].functionDeclarations[0].parameters.properties.finish.enum, [TOOL_STAND_IN, 'matte', STAND_IN]);
         assert.equal(textOf(chunks), '{"blank": ""}');
         assert.deepEqual(chunks[1].functionCall.args, { finish: STAND_IN, layers: [''] });
+    });
+});
+
+describe('GeminiProvider API version', () => {
+    it('sends the request to the v1beta API', async () => {
+        await generate({});
+        assert.ok(urls[0].includes(`/v1beta/models/${PROVIDER_CONFIG.modelId}:`), urls[0]);
     });
 });

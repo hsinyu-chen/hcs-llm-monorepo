@@ -7,7 +7,7 @@
   "types": "dist/index.d.ts",
   "dependencies": {
     "@hcs/llm-core": "1.0.0",
-    "@google/genai": "^1.47.0"
+    "@google/genai": "^3.7.0"
   },
   "scripts": {
     "build": "tsc -b",

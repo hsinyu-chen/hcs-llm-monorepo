@@ -273,7 +273,8 @@ export class GeminiProvider implements LLMProvider {
 
     private getClient(config: LLMProviderConfig): GoogleGenAI {
         if (!config.apiKey) throw new Error('Gemini API key is required');
-        return new GoogleGenAI({ apiKey: config.apiKey });
+        // The SDK defaults to v1, which serves no context caching.
+        return new GoogleGenAI({ apiKey: config.apiKey, httpOptions: { apiVersion: 'v1beta' } });
     }
 
     private getModelId(config: LLMProviderConfig): string {
@@ -310,7 +311,7 @@ export class GeminiProvider implements LLMProvider {
         systemInstruction: string,
         genConfig: LLMGenerateConfig
     ): AsyncGenerator<LLMStreamChunk> {
-        // The SDK only listens for a later 'abort' event and would send the request anyway, so an already-aborted signal throws its reason here.
+        // The SDK still calls fetch with an already-aborted signal, so the signal's reason is thrown here before any request is built.
         genConfig.signal?.throwIfAborted();
 
         const geminiContents = contents.map(c => this.toGeminiContent(c));

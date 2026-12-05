@@ -34,9 +34,7 @@ import {
       <div class="form-group">
         <label for="responsesEffort">Reasoning Effort:</label>
         <select id="responsesEffort" [ngModel]="reasoning().effort ?? ''" (ngModelChange)="setThinkingLevel($event)">
-          @if (!preset()) {
-            <option value="">API default</option>
-          }
+          <option value="">{{ i18n().settings.apiDefault }}</option>
           @for (level of thinkingLevels(); track level) {
             <option [value]="level">{{ level }}</option>
           }

@@ -71,6 +71,8 @@ export interface LLMTranslations {
         maxTokens: string;
         /** Placeholder of a sampling field left unset, so the server's own default applies. */
         serverDefault: string;
+        /** Choice that leaves a setting unset, so the API's own default applies. */
+        apiDefault: string;
         maxTokensIncludesThinking: string;
     }
 }
@@ -128,6 +130,7 @@ export const DEFAULT_LLM_TRANSLATIONS: LLMTranslations = {
         repeatPenalty: 'Repeat Penalty:',
         maxTokens: 'Max Tokens:',
         serverDefault: 'Server default',
+        apiDefault: 'API default',
         maxTokensIncludesThinking: 'On llama-server this limit also counts thinking tokens.'
     }
 };
@@ -180,6 +183,7 @@ export const ZH_LLM_TRANSLATIONS: LLMTranslations = {
         repeatPenalty: '重複懲罰 (Repeat Penalty):',
         maxTokens: '最大 Token 數 (Max Tokens):',
         serverDefault: '伺服器預設',
+        apiDefault: 'API 預設',
         maxTokensIncludesThinking: '在 llama-server 上，這個上限也包含思考的 token。'
     }
 };

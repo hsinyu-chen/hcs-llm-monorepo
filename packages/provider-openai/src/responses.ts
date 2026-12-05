@@ -11,8 +11,10 @@ import {
     LLMProbeResult,
     LLMUsageMetadata,
     pairToolCallIds,
+    parseToolArguments,
     prepareSchema,
     readSseData,
+    toolResultPayload,
     withoutThoughtSignatures
 } from '@hcs/llm-core';
 import {
@@ -20,7 +22,6 @@ import {
     blankToUndefined,
     estimateTokens,
     normalizeBaseUrl,
-    parseToolArguments,
     probeModels,
     profileRates
 } from './shared.js';
@@ -218,13 +219,8 @@ export class OpenAIResponsesProvider implements LLMProvider {
             const texts: string[] = [];
             for (const p of con.parts) {
                 if (p.functionResponse) {
-                    input.push({
-                        type: 'function_call_output',
-                        call_id: p.functionResponse.id || p.functionResponse.name,
-                        output: typeof p.functionResponse.response === 'string'
-                            ? p.functionResponse.response
-                            : JSON.stringify(p.functionResponse.response)
-                    });
+                    const { callId, output } = toolResultPayload(p.functionResponse);
+                    input.push({ type: 'function_call_output', call_id: callId, output });
                 } else if (p.text) {
                     texts.push(p.text);
                 }

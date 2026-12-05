@@ -45,10 +45,3 @@ export function estimateTokens(contents: LLMContent[]): number {
     const text = contents.flatMap(c => c.parts).map(p => p.text || '').join('\n');
     return Math.ceil(text.length / 4);
 }
-
-/** Tool call arguments as an object; text that is not JSON comes back as `{ _raw }`. */
-export function parseToolArguments(text: string): Record<string, unknown> {
-    if (!text) return {};
-    try { return JSON.parse(text); }
-    catch { return { _raw: text }; }
-}

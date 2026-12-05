@@ -11,9 +11,11 @@ import {
     LLMProbeResult,
     LLMProbeSampling,
     pairToolCallIds,
+    parseToolArguments,
     prepareSchema,
     probeJson,
-    readSseData
+    readSseData,
+    toolResultPayload
 } from '@hcs/llm-core';
 
 interface LlamaCppToolCallAccumulator {
@@ -364,13 +366,8 @@ export class LlamaCppProvider implements LLMProvider {
                 const textParts: string[] = [];
                 for (const p of con.parts) {
                     if (p.functionResponse) {
-                        messages.push({
-                            role: 'tool',
-                            tool_call_id: p.functionResponse.id || p.functionResponse.name,
-                            content: typeof p.functionResponse.response === 'string'
-                                ? p.functionResponse.response
-                                : JSON.stringify(p.functionResponse.response)
-                        });
+                        const { callId, output } = toolResultPayload(p.functionResponse);
+                        messages.push({ role: 'tool', tool_call_id: callId, content: output });
                     } else if (p.text) {
                         textParts.push(p.text);
                     }
@@ -407,12 +404,7 @@ export class LlamaCppProvider implements LLMProvider {
     }
 
     private finalizeToolCall(acc: LlamaCppToolCallAccumulator): LLMFunctionCall {
-        let parsed: Record<string, unknown> = {};
-        if (acc.argsBuffer) {
-            try { parsed = JSON.parse(acc.argsBuffer); }
-            catch { parsed = { _raw: acc.argsBuffer }; }
-        }
-        return { id: acc.id || undefined, name: acc.name, args: parsed };
+        return { id: acc.id || undefined, name: acc.name, args: parseToolArguments(acc.argsBuffer) };
     }
 
     async getAvailableModels(config: LLMProviderConfig): Promise<LLMModelDefinition[]> {

@@ -10,15 +10,16 @@ import {
     LLMPricingRates,
     LLMProbeResult,
     pairToolCallIds,
+    parseToolArguments,
     prepareSchema,
-    readSseData
+    readSseData,
+    toolResultPayload
 } from '@hcs/llm-core';
 import {
     authHeaders,
     blankToUndefined,
     estimateTokens,
     normalizeBaseUrl,
-    parseToolArguments,
     probeModels,
     profileRates
 } from './shared.js';
@@ -120,13 +121,8 @@ export class OpenAIProvider implements LLMProvider {
                 const textParts: string[] = [];
                 for (const p of con.parts) {
                     if (p.functionResponse) {
-                        messages.push({
-                            role: 'tool',
-                            tool_call_id: p.functionResponse.id || p.functionResponse.name,
-                            content: typeof p.functionResponse.response === 'string'
-                                ? p.functionResponse.response
-                                : JSON.stringify(p.functionResponse.response)
-                        });
+                        const { callId, output } = toolResultPayload(p.functionResponse);
+                        messages.push({ role: 'tool', tool_call_id: callId, content: output });
                     } else if (p.text) {
                         textParts.push(p.text);
                     }
@@ -194,7 +190,6 @@ export class OpenAIProvider implements LLMProvider {
         return DEFAULT_OPENAI_MODEL_ID;
     }
 
-    /** Lists `{baseUrl}/models` as given; the caller decides whether to retry with `/v1` appended. */
     async probe(config: LLMProviderConfig, opts: { signal?: AbortSignal } = {}): Promise<LLMProbeResult> {
         const c = this.extractConfig(config);
         return probeModels(c.baseUrl, c.apiKey, opts.signal);

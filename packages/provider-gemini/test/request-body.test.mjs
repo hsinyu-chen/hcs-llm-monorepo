@@ -215,6 +215,30 @@ describe('GeminiProvider empty enum values in tool parameters', () => {
     });
 });
 
+describe('GeminiProvider sampling', () => {
+    async function generationConfigFor(settings, genConfig = {}) {
+        const config = { ...PROVIDER_CONFIG, ...settings };
+        for await (const _ of new GeminiProvider().generateContentStream(config, CONTENTS, '', genConfig)) { /* drain */ }
+        return bodies.pop().generationConfig;
+    }
+
+    it('sends no penalties set on the profile or the request, and sends the other sampling values', async () => {
+        const penalties = { presence_penalty: 0.3, frequency_penalty: 0.4 };
+        for (const modelId of ['gemini-4-hydrogen', 'gemini-3.8-flash']) {
+            const sent = await generationConfigFor({ modelId, ...penalties, temperature: 0.7, additionalSettings: { topP: 0.9, topK: 40 } }, penalties);
+            assert.equal('presencePenalty' in sent, false, modelId);
+            assert.equal('frequencyPenalty' in sent, false, modelId);
+            assert.deepEqual([sent.temperature, sent.topP, sent.topK], [0.7, 0.9, 40], modelId);
+        }
+    });
+
+    it('sends no penalty for an unlisted id older than 2.5', async () => {
+        const sent = await generationConfigFor({ modelId: 'gemini-2.0-flash' });
+        assert.equal('presencePenalty' in sent, false);
+        assert.equal('frequencyPenalty' in sent, false);
+    });
+});
+
 describe('GeminiProvider API version', () => {
     it('sends the request to the v1beta API', async () => {
         await generate({});

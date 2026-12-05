@@ -448,10 +448,6 @@ export class GeminiProvider implements LLMProvider {
 
         const currentModel = (await this.getAvailableModels(providerConfig)).find(m => m.id === lastModelId);
 
-        const modelVersionMatch = lastModelId.match(/gemini-(\d+\.?\d*)/);
-        const version = modelVersionMatch ? parseFloat(modelVersionMatch[1]) : 3.0;
-        const isLegacyModel = version < 2.5;
-
         const generationConfig: GenerateContentConfig = {
             safetySettings: [
                 { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.BLOCK_NONE },
@@ -466,20 +462,12 @@ export class GeminiProvider implements LLMProvider {
         const temperature = config.temperature !== undefined ? config.temperature : providerConfig.temperature;
         const topP = providerConfig.additionalSettings?.['topP'];
         const topK = providerConfig.additionalSettings?.['topK'];
-        const presencePenalty = config.presence_penalty !== undefined ? config.presence_penalty : providerConfig.presence_penalty;
-        const frequencyPenalty = config.frequency_penalty !== undefined ? config.frequency_penalty : providerConfig.frequency_penalty;
 
         if (maxOutputTokens) generationConfig.maxOutputTokens = maxOutputTokens;
         if (temperature !== undefined) generationConfig.temperature = temperature as number;
         if (topP !== undefined) generationConfig.topP = topP as number;
         if (topK !== undefined) generationConfig.topK = topK as number;
-        if (presencePenalty !== undefined) generationConfig.presencePenalty = presencePenalty as number;
-
-        if (frequencyPenalty !== undefined) {
-            generationConfig.frequencyPenalty = frequencyPenalty as number;
-        } else if (isLegacyModel) {
-            generationConfig.frequencyPenalty = 0.2;
-        }
+        // Penalties are never sent: every listed model rejects them.
 
         if (currentModel?.supportsThinking) {
             generationConfig.thinkingConfig = this.thinkingConfig(currentModel, providerConfig.additionalSettings?.['thinkingLevel']);

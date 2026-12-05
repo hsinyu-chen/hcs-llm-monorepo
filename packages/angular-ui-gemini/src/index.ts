@@ -37,12 +37,14 @@ import { GeminiProvider } from '@hcs/llm-provider-gemini';
         </div>
       }
 
-      <div class="form-group-toggle">
-          <label title="Use Gemini explicit context caching (createCachedContent). Cuts per-turn input cost by reusing the uploaded knowledge base, but Google bills for cache storage by the hour.">Enable Context Cache:</label>
-          <input type="checkbox"
-                 [(ngModel)]="config.settings.additionalSettings!['enableCache']"
-                 (ngModelChange)="configChanged.emit()">
-      </div>
+      @if (supportsContextCaching()) {
+        <div class="form-group-toggle">
+            <label title="Use Gemini explicit context caching (createCachedContent). Cuts per-turn input cost by reusing the uploaded knowledge base, but Google bills for cache storage by the hour.">Enable Context Cache:</label>
+            <input type="checkbox"
+                   [(ngModel)]="config.settings.additionalSettings!['enableCache']"
+                   (ngModelChange)="configChanged.emit()">
+        </div>
+      }
 
       <div class="advanced-divider">{{ i18n().settings.modelPricingTitle }}</div>
       <div class="form-grid columns-3">
@@ -60,7 +62,7 @@ import { GeminiProvider } from '@hcs/llm-provider-gemini';
           </div>
       </div>
 
-      <div class="advanced-divider">SAMPLING & PENALTIES</div>
+      <div class="advanced-divider">SAMPLING</div>
       
       <div class="form-grid columns-3">
           <div class="form-group-vertical">
@@ -74,14 +76,6 @@ import { GeminiProvider } from '@hcs/llm-provider-gemini';
           <div class="form-group-vertical">
               <label>{{ i18n().settings.topK }}</label>
               <input type="number" step="1" [(ngModel)]="config.settings.additionalSettings!['topK']" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
-          </div>
-          <div class="form-group-vertical">
-              <label>{{ i18n().settings.freqPenalty }}</label>
-              <input type="number" step="0.05" [(ngModel)]="config.settings.frequency_penalty" (ngModelChange)="configChanged.emit()">
-          </div>
-          <div class="form-group-vertical">
-              <label>{{ i18n().settings.presPenalty }}</label>
-              <input type="number" step="0.05" [(ngModel)]="config.settings.presence_penalty" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
           </div>
           <div class="form-group-vertical">
               <label>{{ i18n().settings.maxTokens }}</label>
@@ -133,4 +127,9 @@ export class GeminiConfigComponent {
     const selectedModel = this.models().find(m => m.id === this.modelId());
     return selectedModel?.supportsThinking ?? false;
   });
+
+  // Hiding the switch keeps the stored enableCache, which applies again once a model with explicit caching is selected.
+  supportsContextCaching = computed(() =>
+    this.provider.getCapabilities({ ...this.config.settings, modelId: this.modelId() }).supportsContextCaching
+  );
 }

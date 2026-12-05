@@ -3,17 +3,25 @@ import assert from 'node:assert/strict';
 import { GeminiProvider, DEFAULT_GEMINI_MODEL_ID } from '../dist/index.js';
 
 const STREAM_PATH = ':streamGenerateContent';
+const CACHE_PATH = '/cachedContents';
+const CACHE = { name: 'cachedContents/test', model: 'models/gemini-3.8-flash' };
 const CONTENTS = [{ role: 'user', parts: [{ text: 'Hello' }] }];
 const DONE = { candidates: [{ content: { role: 'model', parts: [{ text: 'Hi' }] }, finishReason: 'STOP' }] };
 
 let originalFetch;
+let fetched;
 let requests;
 
 beforeEach(() => {
     originalFetch = globalThis.fetch;
+    fetched = [];
     requests = [];
     globalThis.fetch = async (input, init = {}) => {
         const url = String(input);
+        fetched.push(url);
+        if (url.includes(CACHE_PATH) && init.method === 'POST') {
+            return new Response(JSON.stringify(CACHE), { headers: { 'Content-Type': 'application/json' } });
+        }
         if (url.includes(STREAM_PATH) && init.method === 'POST') {
             requests.push({ url, body: JSON.parse(init.body) });
             return new Response(`data: ${JSON.stringify(DONE)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
@@ -46,6 +54,9 @@ async function thinkingConfig(modelId, thinkingLevel) {
 describe('GeminiProvider model list', () => {
     it('lists the newest generation first', () => {
         assert.deepEqual(models().map(m => m.id), [
+            'gemini-4-hydrogen',
+            'gemini-4-neon',
+            'gemini-4-carbon',
             'gemini-3.8-flash',
             'gemini-3.6-flash',
             'gemini-3.5-flash-lite',
@@ -58,8 +69,29 @@ describe('GeminiProvider model list', () => {
         ]);
     });
 
-    it('lists the default model', () => {
-        assert.ok(models().some(m => m.id === DEFAULT_GEMINI_MODEL_ID));
+    it('lists the default model first', () => {
+        assert.equal(DEFAULT_GEMINI_MODEL_ID, 'gemini-4-hydrogen');
+        assert.equal(models()[0].id, DEFAULT_GEMINI_MODEL_ID);
+    });
+
+    it('defines the Gemini 4 thinking levels and rates', () => {
+        const list = models();
+        const gemini4 = id => {
+            const model = list.find(m => m.id === id);
+            return { levels: model.allowedThinkingLevels, rates: model.getRates() };
+        };
+        assert.deepEqual(gemini4('gemini-4-hydrogen'), {
+            levels: ['low', 'medium', 'high', 'xhigh'],
+            rates: { input: 1.50, output: 7.50, cached: 0.075 }
+        });
+        assert.deepEqual(gemini4('gemini-4-neon'), {
+            levels: ['low', 'medium', 'high', 'xhigh'],
+            rates: { input: 3.00, output: 15.00, cached: 0.15 }
+        });
+        assert.deepEqual(gemini4('gemini-4-carbon'), {
+            levels: ['low', 'medium', 'high'],
+            rates: { input: 4.00, output: 20.00, cached: 0.20 }
+        });
     });
 
     it('defines gemini-2.5-flash with the budgets of gemini-2.5-flash-lite and the rates of gemini-3.5-flash-lite', () => {
@@ -117,6 +149,19 @@ describe('GeminiProvider thinking level', () => {
         assert.equal((await thinkingConfig('gemini-3.1-pro-preview')).thinkingLevel, 'LOW');
     });
 
+    it('sends LOW to Gemini 4 when no level is stored', async () => {
+        assert.equal((await thinkingConfig('gemini-4-hydrogen')).thinkingLevel, 'LOW');
+    });
+
+    it('sends XHIGH to a model that allows it', async () => {
+        assert.deepEqual(await thinkingConfig('gemini-4-hydrogen', 'xhigh'), { includeThoughts: true, thinkingLevel: 'XHIGH' });
+    });
+
+    it('sends gemini-4-carbon HIGH for a stored xhigh and LOW for a stored minimal', async () => {
+        assert.equal((await thinkingConfig('gemini-4-carbon', 'xhigh')).thinkingLevel, 'HIGH');
+        assert.equal((await thinkingConfig('gemini-4-carbon', 'minimal')).thinkingLevel, 'LOW');
+    });
+
     it('sends a stored allowed level as it is', async () => {
         assert.deepEqual(await thinkingConfig('gemini-3.1-pro-preview', 'medium'), { includeThoughts: true, thinkingLevel: 'MEDIUM' });
     });
@@ -156,5 +201,34 @@ describe('GeminiProvider thinking level', () => {
         const { url, body } = await send('gemini-3-pro-preview', 'high');
         assert.ok(url.includes('/models/gemini-3-pro-preview:'), url);
         assert.equal(body.generationConfig.thinkingConfig, undefined);
+    });
+});
+
+describe('GeminiProvider explicit caching', () => {
+    const supportsCaching = config => new GeminiProvider().getCapabilities(config).supportsContextCaching;
+
+    it('reports no context caching for Gemini 4, including the default model', () => {
+        assert.equal(supportsCaching({ modelId: 'gemini-4-hydrogen' }), false);
+        assert.equal(supportsCaching({}), false);
+    });
+
+    it('reports context caching for Gemini 3.x, an unlisted id and no config', () => {
+        assert.equal(supportsCaching({ modelId: 'gemini-3.8-flash' }), true);
+        assert.equal(supportsCaching({ modelId: 'gemini-3.8-flash-preview' }), true);
+        assert.equal(supportsCaching({ modelId: 'gemini-3-pro-preview' }), true);
+        assert.equal(supportsCaching(), true);
+    });
+
+    it('creates no cache for Gemini 4 and sends no request', async () => {
+        const cache = await new GeminiProvider().createCache({ apiKey: 'test-key' }, 'gemini-4-hydrogen', 'System.', CONTENTS, 60);
+        assert.equal(cache, null);
+        assert.deepEqual(fetched, []);
+    });
+
+    it('creates a cache for Gemini 3.x through the v1beta API', async () => {
+        const cache = await new GeminiProvider().createCache({ apiKey: 'test-key' }, 'gemini-3.8-flash', 'System.', CONTENTS, 60);
+        assert.equal(cache.name, CACHE.name);
+        assert.equal(fetched.length, 1);
+        assert.ok(fetched[0].includes('/v1beta/cachedContents'), fetched[0]);
     });
 });

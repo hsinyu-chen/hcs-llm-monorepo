@@ -28,19 +28,25 @@ import {
 } from '@hcs/llm-core';
 import { EmptyEnumRestorer, restoreEmptyEnumArgs, restoreEmptyEnums, rewriteEmptyEnums, rewriteToolParameters } from './empty-enum.js';
 
+const GEMINI_4_HYDROGEN_ID = 'gemini-4-hydrogen';
 const GEMINI_3_FLASH_PREVIEW_ID = 'gemini-3-flash-preview';
 
-export const DEFAULT_GEMINI_MODEL_ID = GEMINI_3_FLASH_PREVIEW_ID;
+export const DEFAULT_GEMINI_MODEL_ID = GEMINI_4_HYDROGEN_ID;
+
+interface GeminiModelDefinition extends LLMModelDefinition {
+    /** Whether the model accepts a cache from `caches.create`. */
+    explicitCache: boolean;
+}
 
 const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const;
 type GeminiThinkingLevel = typeof THINKING_LEVELS[number];
 
-// The installed SDK has no XHIGH, so 'xhigh' only ranks a stored level and is never sent.
-const SDK_THINKING_LEVELS: Partial<Record<GeminiThinkingLevel, ThinkingLevel>> = {
+const SDK_THINKING_LEVELS: Record<GeminiThinkingLevel, ThinkingLevel> = {
     minimal: ThinkingLevel.MINIMAL,
     low: ThinkingLevel.LOW,
     medium: ThinkingLevel.MEDIUM,
-    high: ThinkingLevel.HIGH
+    high: ThinkingLevel.HIGH,
+    xhigh: ThinkingLevel.XHIGH
 };
 
 const PREVIEW_SUFFIX = /-preview(?:-\d{2}-\d{4})?$/;
@@ -104,10 +110,10 @@ export class GeminiProvider implements LLMProvider {
         return result as Part;
     }
 
-    getCapabilities(_config?: LLMProviderConfig): LLMProviderCapabilities {
-        // All Gemini models support native function calling — no per-config branch.
+    getCapabilities(config?: LLMProviderConfig): LLMProviderCapabilities {
+        // All Gemini models support native function calling.
         return {
-            supportsContextCaching: true,
+            supportsContextCaching: config ? this.hasExplicitCache(this.getModelId(config)) : true,
             supportsThinking: true,
             supportsStructuredOutput: true,
             isLocalProvider: false,
@@ -129,8 +135,17 @@ export class GeminiProvider implements LLMProvider {
         }];
     }
 
-    /** Newest generation first; within one, Flash, Pro, then Flash-Lite, and a stable id before its preview. */
     getAvailableModels(config: LLMProviderConfig): LLMModelDefinition[] | Promise<LLMModelDefinition[]> {
+        return this.listModels(config.modelId);
+    }
+
+    /** An unlisted model is assumed to take an explicit cache. */
+    private hasExplicitCache(modelId: string): boolean {
+        return this.listModels(modelId).find(m => m.id === modelId)?.explicitCache ?? true;
+    }
+
+    /** Newest generation first; within one, Flash, Pro, then Flash-Lite, and a stable id before its preview. */
+    private listModels(modelId: string | undefined): GeminiModelDefinition[] {
         const contextSize = 1_048_576;
         const flashRates = () => ({
             input: 1.50,
@@ -138,11 +153,12 @@ export class GeminiProvider implements LLMProvider {
             cached: 0.15,
             cacheStorage: 1.00
         });
-        const flashLite35: LLMModelDefinition = {
+        const flashLite35: GeminiModelDefinition = {
             id: 'gemini-3.5-flash-lite',
             name: 'Gemini 3.5 Flash-Lite',
             contextSize,
             supportsThinking: true,
+            explicitCache: true,
             allowedThinkingLevels: thinkingLevelRange('minimal', 'high'),
             getRates: () => ({
                 input: 0.30,
@@ -151,11 +167,12 @@ export class GeminiProvider implements LLMProvider {
                 cacheStorage: 1.00
             })
         };
-        const flashLite31: LLMModelDefinition = {
+        const flashLite31: GeminiModelDefinition = {
             id: 'gemini-3.1-flash-lite',
             name: 'Gemini 3.1 Flash-Lite',
             contextSize,
             supportsThinking: true,
+            explicitCache: true,
             allowedThinkingLevels: thinkingLevelRange('minimal', 'high'),
             getRates: () => ({
                 input: 0.25,
@@ -170,12 +187,52 @@ export class GeminiProvider implements LLMProvider {
             medium: 12288,
             high: 24576
         };
-        const models: LLMModelDefinition[] = [
+        const models: GeminiModelDefinition[] = [
+            {
+                id: GEMINI_4_HYDROGEN_ID,
+                name: 'Gemini 4 Hydrogen',
+                contextSize,
+                supportsThinking: true,
+                explicitCache: false,
+                allowedThinkingLevels: thinkingLevelRange('low', 'xhigh'),
+                getRates: () => ({
+                    input: 1.50,
+                    output: 7.50,
+                    cached: 0.075
+                })
+            },
+            {
+                id: 'gemini-4-neon',
+                name: 'Gemini 4 Neon',
+                contextSize,
+                supportsThinking: true,
+                explicitCache: false,
+                allowedThinkingLevels: thinkingLevelRange('low', 'xhigh'),
+                getRates: () => ({
+                    input: 3.00,
+                    output: 15.00,
+                    cached: 0.15
+                })
+            },
+            {
+                id: 'gemini-4-carbon',
+                name: 'Gemini 4 Carbon',
+                contextSize,
+                supportsThinking: true,
+                explicitCache: false,
+                allowedThinkingLevels: thinkingLevelRange('low', 'high'),
+                getRates: () => ({
+                    input: 4.00,
+                    output: 20.00,
+                    cached: 0.20
+                })
+            },
             {
                 id: 'gemini-3.8-flash',
                 name: 'Gemini 3.8 Flash',
                 contextSize,
                 supportsThinking: true,
+                explicitCache: true,
                 allowedThinkingLevels: thinkingLevelRange('low', 'high'),
                 getRates: flashRates
             },
@@ -184,6 +241,7 @@ export class GeminiProvider implements LLMProvider {
                 name: 'Gemini 3.6 Flash',
                 contextSize,
                 supportsThinking: true,
+                explicitCache: true,
                 allowedThinkingLevels: thinkingLevelRange('minimal', 'high'),
                 getRates: flashRates
             },
@@ -193,6 +251,7 @@ export class GeminiProvider implements LLMProvider {
                 name: 'Gemini 3.1 Pro Preview',
                 contextSize,
                 supportsThinking: true,
+                explicitCache: true,
                 allowedThinkingLevels: thinkingLevelRange('low', 'high'),
                 getRates: (prompt = 0) => {
                     const isLong = prompt > 200000;
@@ -211,6 +270,7 @@ export class GeminiProvider implements LLMProvider {
                 name: 'Gemini 3 Flash Preview',
                 contextSize,
                 supportsThinking: true,
+                explicitCache: true,
                 allowedThinkingLevels: thinkingLevelRange('minimal', 'high'),
                 getRates: () => ({
                     input: 0.50,
@@ -225,6 +285,7 @@ export class GeminiProvider implements LLMProvider {
                 name: 'Gemini 2.5 Flash (routed to Gemini 3.5 Flash-Lite)',
                 contextSize,
                 supportsThinking: true,
+                explicitCache: true,
                 thinkingBudgetLevelMapping: budgets25,
                 getRates: flashLite35.getRates
             },
@@ -233,6 +294,7 @@ export class GeminiProvider implements LLMProvider {
                 name: 'Gemini 2.5 Flash-Lite',
                 contextSize,
                 supportsThinking: true,
+                explicitCache: true,
                 thinkingBudgetLevelMapping: budgets25,
                 getRates: () => ({
                     input: 0.10,
@@ -242,12 +304,12 @@ export class GeminiProvider implements LLMProvider {
                 })
             }
         ];
-        const alias = this.previewAlias(config.modelId, models);
+        const alias = this.previewAlias(modelId, models);
         return alias ? [...models, alias] : models;
     }
 
     /** A stored preview id that is not listed but whose stable id is gets the stable definition under the stored id, which is what is sent. */
-    private previewAlias(modelId: string | undefined, models: LLMModelDefinition[]): LLMModelDefinition | undefined {
+    private previewAlias(modelId: string | undefined, models: GeminiModelDefinition[]): GeminiModelDefinition | undefined {
         if (!modelId || models.some(m => m.id === modelId)) return undefined;
         const stable = models.find(m => m.id === modelId.replace(PREVIEW_SUFFIX, ''));
         return stable && { ...stable, id: modelId, name: modelId };
@@ -462,6 +524,7 @@ export class GeminiProvider implements LLMProvider {
     }
 
     async createCache(config: LLMProviderConfig, modelId: string, systemInstruction: string, contents: LLMContent[], ttlSeconds: number): Promise<LLMCacheInfo | null> {
+        if (!this.hasExplicitCache(modelId)) return null;
         let client;
         try { client = this.getClient(config); } catch { return null; }
         const geminiContents = contents.map(c => this.toGeminiContent(c));

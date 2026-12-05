@@ -191,12 +191,12 @@ export interface LLMProvider {
     isConfigured(config: LLMProviderConfig): boolean;
     /**
      * Reports the provider's capabilities. Most flags are static per provider
-     * (e.g. supportsThinking, isLocalProvider) and ignore the config. Flags
-     * whose answer depends on the active endpoint or model — currently
-     * supportsNativeToolCalls — read from `config.additionalSettings` when a
-     * config is supplied. Callers that need a dynamic answer must pass the
-     * relevant profile's settings; callers that only need static flags may
-     * call without arguments.
+     * (e.g. supportsThinking, isLocalProvider) and ignore the config. A flag
+     * whose answer depends on the endpoint or the model reads the supplied
+     * config (its model id or `additionalSettings`) and gives the provider-wide
+     * answer when no config is supplied. Callers that need the answer for a
+     * profile must pass that profile's settings; callers that only need static
+     * flags may call without arguments.
      */
     getCapabilities(config?: LLMProviderConfig): LLMProviderCapabilities;
     /**

@@ -91,12 +91,12 @@ afterEach(() => {
     assert.deepEqual(unexpected, []);
 });
 
-function start(baseUrl, { name, settings, signal } = {}) {
+function start(baseUrl, { name, lane, readOnly, settings, signal } = {}) {
     return new LlamaCppProvider().generateContentStream(
         { baseUrl, modelId: 'm', additionalSettings: settings },
         CONTENTS,
         '',
-        { cachedContentName: name, signal }
+        { cachedContentName: name, cacheLane: lane, cachedContentReadOnly: readOnly, signal }
     );
 }
 
@@ -383,5 +383,142 @@ describe('LlamaCppProvider slot snapshots', () => {
         await generate('http://spelling.test:8080/', { name: 'A' });
         await generate('http://spelling.test:8080/v1', { name: 'A' });
         assert.deepEqual(takeCalls(), ['generate', 'save A', 'generate', 'save A']);
+    });
+});
+
+/** Runs one lane generation on a server whose record holds nothing and returns the lane's snapshot filename. */
+async function laneFilename(baseUrl, lane) {
+    await new LlamaCppProvider().getCache({ baseUrl, modelId: 'm' }, 'A');
+    await generate(baseUrl, { lane });
+    const [restore, ...rest] = takeCalls();
+    const filename = restore.replace(/^restore /, '');
+    assert.deepEqual([restore, ...rest], [`restore ${filename}`, 'generate', `save ${filename}`]);
+    return filename;
+}
+
+describe('LlamaCppProvider cache lanes', () => {
+    it('restores, generates and saves the lane\'s own file, derived from server, model and lane', async () => {
+        const url = 'http://lane.test:8080';
+        const lane = await laneFilename(url, 'L');
+        assert.match(lane, /^cache_[0-9a-z]+\.bin$/);
+        const main = await new LlamaCppProvider().createCache({ baseUrl: url, modelId: 'm' }, 'm', '', [], 60);
+        assert.notEqual(lane, main.name);
+        assert.notEqual(await laneFilename(url, 'M'), lane);
+        assert.equal(await laneFilename(`${url}/`, 'L'), lane);
+        assert.equal(await laneFilename(`${url}/v1`, 'L'), lane);
+    });
+
+    it('skips the restore when slot 0 already holds the lane', async () => {
+        const url = 'http://lane-repeat.test';
+        const lane = await laneFilename(url, 'L');
+        await generate(url, { lane: 'L' });
+        assert.deepEqual(takeCalls(), ['generate', `save ${lane}`]);
+    });
+
+    it('restores the main snapshot after a lane generation', async () => {
+        const url = 'http://lane-then-main.test';
+        await laneFilename(url, 'L');
+        await generate(url, { name: 'A' });
+        assert.deepEqual(takeCalls(), RESTORE_GENERATE_SAVE);
+    });
+
+    it('uses the lane and ignores cachedContentName when both are given', async () => {
+        const url = 'http://lane-and-name.test';
+        const lane = await laneFilename(url, 'L');
+        await new LlamaCppProvider().getCache({ baseUrl: url, modelId: 'm' }, 'A');
+        await generate(url, { name: 'A', lane: 'L' });
+        assert.deepEqual(takeCalls(), [`restore ${lane}`, 'generate', `save ${lane}`]);
+    });
+
+    it('treats an empty lane as no lane', async () => {
+        const url = 'http://lane-empty.test';
+        await generate(url, { name: 'A', lane: '' });
+        assert.deepEqual(takeCalls(), RESTORE_GENERATE_SAVE);
+        await generate(url, { lane: '' });
+        assert.deepEqual(takeCalls(), ['generate']);
+    });
+
+    it('sends no slot requests for a lane with Persist Slot to Disk off or after a 501', async () => {
+        const off = 'http://lane-persist-off.test';
+        await generate(off, { lane: 'L', settings: { enableCacheSlot: false } });
+        assert.deepEqual(takeCalls(), ['generate']);
+
+        const unsupported = 'http://lane-501.test';
+        respondSlot = action => action === 'restore' ? new Response('', { status: 501 }) : Response.json({});
+        await generate(unsupported, { name: 'A' });
+        assert.deepEqual(takeCalls(), ['restore A', 'generate']);
+        await generate(unsupported, { lane: 'L' });
+        assert.deepEqual(takeCalls(), ['generate']);
+    });
+
+    it('keeps the main snapshot filename for fixed servers and models', async () => {
+        const provider = new LlamaCppProvider();
+        const first = await provider.createCache({ baseUrl: 'http://localhost:8080' }, 'local-model', '', [], 60);
+        const second = await provider.createCache({ baseUrl: 'http://192.168.1.20:8081/v1' }, 'qwen3-8b', '', [], 60);
+        assert.equal(first.name, 'cache_xsui3w.bin');
+        assert.equal(second.name, 'cache_bv9ze8.bin');
+    });
+});
+
+describe('LlamaCppProvider read-only snapshots', () => {
+    it('restores without saving, then the next generation of the snapshot continues it without a restore', async () => {
+        const url = 'http://read-only.test';
+        await generate(url, { name: 'A', readOnly: true });
+        assert.deepEqual(takeCalls(), ['restore A', 'generate']);
+        await generate(url, { name: 'A' });
+        assert.deepEqual(takeCalls(), ['generate', 'save A']);
+    });
+
+    it('sends no slot requests when slot 0 already holds the snapshot, and keeps the record until getCache', async () => {
+        const url = 'http://read-only-held.test';
+        await generate(url, { name: 'A' });
+        takeCalls();
+        await generate(url, { name: 'A', readOnly: true });
+        assert.deepEqual(takeCalls(), ['generate']);
+        await generate(url, { name: 'A', readOnly: true });
+        await generate(url, { name: 'A' });
+        assert.deepEqual(takeCalls(), ['generate', 'generate', 'save A']);
+
+        await generate(url, { name: 'A', readOnly: true });
+        takeCalls();
+        await new LlamaCppProvider().getCache({ baseUrl: url, modelId: 'm' }, 'A');
+        await generate(url, { name: 'A' });
+        assert.deepEqual(takeCalls(), RESTORE_GENERATE_SAVE);
+    });
+
+    it('records the snapshot after a failed restore', async () => {
+        const url = 'http://read-only-restore-error.test';
+        respondSlot = action => action === 'restore' ? new Response('no such file', { status: 400 }) : Response.json({});
+        await generate(url, { name: 'A', readOnly: true });
+        assert.deepEqual(takeCalls(), ['restore A', 'generate']);
+
+        respondSlot = () => Response.json({});
+        await generate(url, { name: 'A' });
+        assert.deepEqual(takeCalls(), ['generate', 'save A']);
+    });
+
+    it('records nothing when the caller aborts mid-stream, and restores before the next generation', async () => {
+        const url = 'http://read-only-abort.test';
+        await generate(url, { name: 'A' });
+        takeCalls();
+        respondChat = signal => sseResponse(signal, { stallAfter: 1 });
+        const ac = new AbortController();
+        const stream = start(url, { name: 'A', readOnly: true, signal: ac.signal });
+        assert.deepEqual((await stream.next()).value, { text: 'Hi' });
+        ac.abort();
+        await assert.rejects(stream.next(), { name: 'AbortError' });
+        assert.deepEqual(takeCalls(), ['generate']);
+
+        respondChat = signal => sseResponse(signal);
+        await generate(url, { name: 'A' });
+        assert.deepEqual(takeCalls(), RESTORE_GENERATE_SAVE);
+    });
+
+    it('restores a lane without saving it', async () => {
+        const url = 'http://read-only-lane.test';
+        const lane = await laneFilename(url, 'L');
+        await new LlamaCppProvider().getCache({ baseUrl: url, modelId: 'm' }, 'A');
+        await generate(url, { lane: 'L', readOnly: true });
+        assert.deepEqual(takeCalls(), [`restore ${lane}`, 'generate']);
     });
 });

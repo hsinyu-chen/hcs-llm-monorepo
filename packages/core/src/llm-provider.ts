@@ -43,6 +43,10 @@ export interface LLMGenerateConfig {
     responseSchema?: object;
     responseMimeType?: string;
     cachedContentName?: string;
+    /** A named side line of prompts; a provider that keeps per-line snapshots (llama.cpp) gives it its own, others ignore it. */
+    cacheLane?: string;
+    /** Use `cachedContentName` (or the lane's snapshot) without writing back to it; only for a request that continues that snapshot's conversation. */
+    cachedContentReadOnly?: boolean;
     tools?: LLMFunctionDeclaration[];
     toolConfig?: object;
     intent?: string;

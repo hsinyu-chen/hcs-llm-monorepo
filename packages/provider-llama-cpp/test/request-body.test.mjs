@@ -177,6 +177,12 @@ describe('LlamaCppProvider request body', () => {
         }
     });
 
+    it('keeps the cache lane and read-only flag out of the body', async () => {
+        const { body } = await generate({}, { cachedContentName: 'A', cacheLane: 'L', cachedContentReadOnly: true });
+        assert.equal('cacheLane' in body, false);
+        assert.equal('cachedContentReadOnly' in body, false);
+    });
+
     it('pairs tool calls and results without ids by position', async () => {
         chatBodies = [];
         const contents = [

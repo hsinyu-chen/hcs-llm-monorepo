@@ -563,11 +563,15 @@ export class LlamaCppProvider implements LLMProvider {
             ...(thinkingEnabled ? { reasoning_budget_tokens: LLAMA_REASONING_BUDGETS[c.reasoningEffort] } : {})
         };
 
-        let snapshotName = c.persistSlot
-            && typeof config.cachedContentName === 'string' && config.cachedContentName.length > 0
-            && !LlamaCppProvider.slotSnapshotsUnsupported.has(baseUrl)
-            ? config.cachedContentName
+        const requestedSnapshot = typeof config.cacheLane === 'string' && config.cacheLane.length > 0
+            ? this.deriveSlotFilename(baseUrl, c.modelId, config.cacheLane)
+            : typeof config.cachedContentName === 'string' && config.cachedContentName.length > 0
+                ? config.cachedContentName
+                : undefined;
+        let snapshotName = c.persistSlot && !LlamaCppProvider.slotSnapshotsUnsupported.has(baseUrl)
+            ? requestedSnapshot
             : undefined;
+        const readOnly = config.cachedContentReadOnly === true;
 
         if (snapshotName !== undefined && LlamaCppProvider.slotHolds.get(baseUrl) !== snapshotName) {
             if (await this.slotSnapshot('restore', baseUrl, snapshotName, config.signal) === 'unsupported') {
@@ -661,6 +665,7 @@ export class LlamaCppProvider implements LLMProvider {
         // generation start as soon as the caller aborts, and a record set after that would skip its restore.
         if (config.signal?.aborted) return;
         LlamaCppProvider.slotHolds.set(baseUrl, snapshotName);
+        if (readOnly) return;
         await this.slotSnapshot('save', baseUrl, snapshotName, config.signal);
     }
 
@@ -785,16 +790,20 @@ export class LlamaCppProvider implements LLMProvider {
     // Context caching maps onto llama.cpp slot snapshots:
     //   - One snapshot file per (server, model), named by deriveSlotFilename and
     //     overwritten in place by every save.
+    //   - A side line (cacheLane) gets its own file, derived from
+    //     (server, model, lane): one file per line, apart from the main one.
     //   - Restore and save happen only inside a generation that carries
-    //     cachedContentName (generateContentStream): slot 0 is restored when
-    //     slotHolds names another snapshot, and saved after the stream ends.
+    //     cachedContentName or cacheLane (generateContentStream): slot 0 is restored
+    //     when slotHolds names another snapshot, and saved after the stream ends.
+    //   - A read-only generation (cachedContentReadOnly) restores its snapshot but
+    //     does not save it.
     //   - createCache, getCache, deleteCache and deleteAllCaches stay offline and
     //     only clear slotHolds, so the next generation restores its snapshot.
     //   - llama-server has no API to delete a snapshot file.
     // =========================================================================
 
-    private deriveSlotFilename(baseUrl: string, modelId: string): string {
-        const raw = `${baseUrl}|${modelId}`;
+    private deriveSlotFilename(baseUrl: string, modelId: string, lane?: string): string {
+        const raw = lane === undefined ? `${baseUrl}|${modelId}` : `${baseUrl}|${modelId}|lane:${lane}`;
         let hash = 0;
         for (let i = 0; i < raw.length; i++) {
             hash = ((hash << 5) - hash) + raw.charCodeAt(i);

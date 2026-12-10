@@ -23,6 +23,7 @@ let unexpected;
 let warnings;
 let respondSlot;
 let respondChat;
+let respondProps;
 
 function abortReason(signal) {
     return signal.reason ?? new DOMException('This operation was aborted', 'AbortError');
@@ -58,6 +59,7 @@ beforeEach(() => {
     warnings = [];
     respondSlot = () => Response.json({});
     respondChat = signal => sseResponse(signal);
+    respondProps = () => Response.json({});
     originalFetch = globalThis.fetch;
     originalWarn = console.warn;
     originalError = console.error;
@@ -67,7 +69,7 @@ beforeEach(() => {
         fetchCount++;
         const url = new URL(String(input));
         if (init.signal?.aborted) throw abortReason(init.signal);
-        if (url.pathname === '/props') return Response.json({});
+        if (url.pathname === '/props') return respondProps();
         if (url.pathname === '/slots/0') {
             const action = url.searchParams.get('action');
             const { filename } = JSON.parse(init.body);
@@ -91,9 +93,9 @@ afterEach(() => {
     assert.deepEqual(unexpected, []);
 });
 
-function start(baseUrl, { name, lane, readOnly, settings, signal } = {}) {
+function start(baseUrl, { name, lane, readOnly, settings, signal, modelId = 'm' } = {}) {
     return new LlamaCppProvider().generateContentStream(
-        { baseUrl, modelId: 'm', additionalSettings: settings },
+        { baseUrl, modelId, additionalSettings: settings },
         CONTENTS,
         '',
         { cachedContentName: name, cacheLane: lane, cachedContentReadOnly: readOnly, signal }
@@ -387,9 +389,9 @@ describe('LlamaCppProvider slot snapshots', () => {
 });
 
 /** Runs one lane generation on a server whose record holds nothing and returns the lane's snapshot filename. */
-async function laneFilename(baseUrl, lane) {
-    await new LlamaCppProvider().getCache({ baseUrl, modelId: 'm' }, 'A');
-    await generate(baseUrl, { lane });
+async function laneFilename(baseUrl, lane, modelId = 'm') {
+    await new LlamaCppProvider().getCache({ baseUrl, modelId }, 'A');
+    await generate(baseUrl, { lane, modelId });
     const [restore, ...rest] = takeCalls();
     const filename = restore.replace(/^restore /, '');
     assert.deepEqual([restore, ...rest], [`restore ${filename}`, 'generate', `save ${filename}`]);
@@ -397,6 +399,17 @@ async function laneFilename(baseUrl, lane) {
 }
 
 describe('LlamaCppProvider cache lanes', () => {
+    it('derives the lane\'s file from the configured modelId, not the alias the server reports', async () => {
+        const url = 'http://lane-alias.test';
+        const withAlias = async (alias, modelId) => {
+            LlamaCppProvider.invalidatePropsCache();
+            respondProps = () => Response.json({ model_alias: alias });
+            return laneFilename(url, 'L', modelId);
+        };
+        assert.equal(await withAlias('first.gguf', 'local-model'), await withAlias('second.gguf', 'local-model'));
+        assert.notEqual(await withAlias('same.gguf', 'p'), await withAlias('same.gguf', 'q'));
+    });
+
     it('restores, generates and saves the lane\'s own file, derived from server, model and lane', async () => {
         const url = 'http://lane.test:8080';
         const lane = await laneFilename(url, 'L');

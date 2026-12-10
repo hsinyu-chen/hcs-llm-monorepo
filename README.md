@@ -55,7 +55,7 @@ llama.cpp
 - The provider swaps chat snapshots in and out of slot 0. `createCache`, `getCache` and `deleteCache` touch only the provider's own record; `deleteAllCaches` deletes nothing on the server and returns 0.
 - The provider does not queue requests for slot 0. Send one request at a time to each server for snapshot swapping to pay off.
 - "Persist Slot to Disk" is on when unset, so a profile that never touched it starts writing slot files on the server (each as large as the chat's state). A server started without `--slot-save-path` only logs a warning and generation goes on.
-- `LLMGenerateConfig.cacheLane` gives a side line of prompts its own snapshot file on the server, in the same size class as the chat's file; llama-server has no API to delete it. `LLMGenerateConfig.cachedContentReadOnly` uses a snapshot without writing back to it.
+- `LLMGenerateConfig.cacheLane` gives a side line of prompts its own snapshot file on the server, in the same size class as the chat's file; llama-server has no API to delete it. `LLMGenerateConfig.cachedContentReadOnly` uses a snapshot without writing back to it; only for a request that continues that snapshot's conversation, otherwise the next generation of that snapshot skips its restore and recomputes past the point where they differ.
 
 ## Module Structure
 

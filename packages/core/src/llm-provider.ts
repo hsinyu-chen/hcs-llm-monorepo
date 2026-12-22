@@ -70,6 +70,19 @@ export interface LLMGenerateConfig {
     signal?: AbortSignal;
 }
 
+export interface LLMNextTokenConfig
+    extends Pick<LLMGenerateConfig, 'intent' | 'signal' | 'cachedContentName' | 'cacheLane' | 'cachedContentReadOnly'> {
+    /** How many of the most likely tokens to return. */
+    topN: number;
+}
+
+export interface LLMTokenCandidate {
+    /** The token's text, including any leading space. Empty for a token without text of its own: a control token or part of a multi-byte character. */
+    token: string;
+    /** Natural log of the token's probability, before sampling settings apply. */
+    logprob: number;
+}
+
 export interface LLMUsageMetadata {
     prompt: number;
     candidates: number;
@@ -205,6 +218,21 @@ export interface LLMProvider {
         systemInstruction: string,
         genConfig: LLMGenerateConfig
     ): AsyncIterable<LLMStreamChunk>;
+
+    /**
+     * The most likely first tokens of the model's answer, most likely first,
+     * without generating the answer. Only providers that can read token
+     * probabilities have this method; its presence is the capability check.
+     * Rejects when the server returns no probabilities, so the list is never
+     * empty. The profile's settings apply: with thinking on, the first token
+     * can belong to the thinking instead of the answer.
+     */
+    getNextTokenCandidates?(
+        config: LLMProviderConfig,
+        contents: LLMContent[],
+        systemInstruction: string,
+        tokenConfig: LLMNextTokenConfig
+    ): Promise<LLMTokenCandidate[]>;
 
     countTokens(config: LLMProviderConfig, modelId: string, contents: LLMContent[]): Promise<number>;
     isConfigured(config: LLMProviderConfig): boolean;

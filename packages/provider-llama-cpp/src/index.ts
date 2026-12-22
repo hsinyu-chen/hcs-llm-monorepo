@@ -5,7 +5,9 @@ import {
     LLMContent,
     LLMFunctionCall,
     LLMGenerateConfig,
+    LLMNextTokenConfig,
     LLMStreamChunk,
+    LLMTokenCandidate,
     LLMModelDefinition,
     LLMCacheInfo,
     LLMProbeResult,
@@ -36,6 +38,10 @@ interface PropsShape {
     /** `total_slots`; null when the server reports none. */
     totalSlots: number | null;
 }
+
+type LlamaConfig = ReturnType<typeof extractConfig>;
+
+type SnapshotOptions = Pick<LLMGenerateConfig, 'signal' | 'cachedContentName' | 'cacheLane' | 'cachedContentReadOnly'>;
 
 const EMPTY_PROPS: PropsShape = {
     modelAlias: null,
@@ -165,6 +171,37 @@ export function resolveLlamaReasoningEffort(value: unknown): keyof typeof LLAMA_
         : LLAMA_DEFAULT_REASONING_EFFORT;
 }
 
+/** The server root: llama-server serves /props, /tokenize and /slots there and
+ *  the chat endpoint under /v1, so a pasted OpenAI-style `…/v1` URL is accepted too. */
+function normalizeBaseUrl(baseUrl: string | undefined): string {
+    const root = (baseUrl ?? '').trim().replace(/\/+$/, '').replace(/\/v1$/i, '');
+    return root || 'http://localhost:8080';
+}
+
+function extractConfig(config: LLMProviderConfig) {
+    const cleanStr = (val: any) => (typeof val === 'string' && val.trim() === '') ? undefined : val;
+    const settings = config.additionalSettings || {};
+
+    return {
+        baseUrl: normalizeBaseUrl(config.baseUrl),
+        modelId: cleanStr(config.modelId) || 'local-model',
+        temperature: cleanStr(config.temperature) as number | undefined,
+        frequencyPenalty: cleanStr(config.frequency_penalty) as number | undefined,
+        presencePenalty: cleanStr(config.presence_penalty) as number | undefined,
+        maxOutputTokens: cleanStr(config.maxOutputTokens) as number | undefined,
+        inputPrice: cleanStr(config.inputPrice) as number | undefined,
+        cacheInputPrice: cleanStr(config.cacheInputPrice) as number | undefined,
+        outputPrice: cleanStr(config.outputPrice) as number | undefined,
+        topP: cleanStr(settings['topP']) as number | undefined,
+        topK: cleanStr(settings['topK']) as number | undefined,
+        minP: cleanStr(settings['minP']) as number | undefined,
+        repetitionPenalty: cleanStr(settings['repetitionPenalty']) as number | undefined,
+        enableThinking: (settings['enableThinking'] === undefined ? false : settings['enableThinking']) as boolean,
+        reasoningEffort: resolveLlamaReasoningEffort(settings['reasoningEffort']),
+        persistSlot: settings['enableCacheSlot'] !== false
+    };
+}
+
 export class LlamaCppProvider implements LLMProvider {
     readonly providerName = 'llama.cpp';
     settingsComponentId = 'llama-settings';
@@ -229,41 +266,10 @@ export class LlamaCppProvider implements LLMProvider {
             LlamaCppProvider.propsCache.clear();
             LlamaCppProvider.slotSnapshotsUnsupported.clear();
         } else {
-            const key = LlamaCppProvider.normalizeBaseUrl(baseUrl);
+            const key = normalizeBaseUrl(baseUrl);
             LlamaCppProvider.propsCache.delete(key);
             LlamaCppProvider.slotSnapshotsUnsupported.delete(key);
         }
-    }
-
-    /** The server root: llama-server serves /props, /tokenize and /slots there and
-     *  the chat endpoint under /v1, so a pasted OpenAI-style `…/v1` URL is accepted too. */
-    private static normalizeBaseUrl(baseUrl: string | undefined): string {
-        const root = (baseUrl ?? '').trim().replace(/\/+$/, '').replace(/\/v1$/i, '');
-        return root || 'http://localhost:8080';
-    }
-
-    private extractConfig(config: LLMProviderConfig) {
-        const cleanStr = (val: any) => (typeof val === 'string' && val.trim() === '') ? undefined : val;
-        const settings = config.additionalSettings || {};
-
-        return {
-            baseUrl: LlamaCppProvider.normalizeBaseUrl(config.baseUrl),
-            modelId: cleanStr(config.modelId) || 'local-model',
-            temperature: cleanStr(config.temperature) as number | undefined,
-            frequencyPenalty: cleanStr(config.frequency_penalty) as number | undefined,
-            presencePenalty: cleanStr(config.presence_penalty) as number | undefined,
-            maxOutputTokens: cleanStr(config.maxOutputTokens) as number | undefined,
-            inputPrice: cleanStr(config.inputPrice) as number | undefined,
-            cacheInputPrice: cleanStr(config.cacheInputPrice) as number | undefined,
-            outputPrice: cleanStr(config.outputPrice) as number | undefined,
-            topP: cleanStr(settings['topP']) as number | undefined,
-            topK: cleanStr(settings['topK']) as number | undefined,
-            minP: cleanStr(settings['minP']) as number | undefined,
-            repetitionPenalty: cleanStr(settings['repetitionPenalty']) as number | undefined,
-            enableThinking: (settings['enableThinking'] === undefined ? false : settings['enableThinking']) as boolean,
-            reasoningEffort: resolveLlamaReasoningEffort(settings['reasoningEffort']),
-            persistSlot: settings['enableCacheSlot'] !== false
-        };
     }
 
     isConfigured(config: LLMProviderConfig): boolean {
@@ -310,7 +316,7 @@ export class LlamaCppProvider implements LLMProvider {
      * Errors return false so callers safely fall back to JSON-schema mode.
      */
     async probeNativeToolSupport(config: LLMProviderConfig): Promise<boolean> {
-        const { baseUrl } = this.extractConfig(config);
+        const { baseUrl } = extractConfig(config);
         return toolSupportFromProps(await this.fetchProps(baseUrl)).supportsNativeToolCalls;
     }
 
@@ -321,13 +327,13 @@ export class LlamaCppProvider implements LLMProvider {
      * template wording for parallel calls is not stable enough to detect).
      */
     async probeParallelToolSupport(config: LLMProviderConfig): Promise<boolean> {
-        const { baseUrl } = this.extractConfig(config);
+        const { baseUrl } = extractConfig(config);
         return toolSupportFromProps(await this.fetchProps(baseUrl)).supportsParallelToolCalls;
     }
 
     /** Reads `/props` directly, bypassing `propsCache`, so the result reflects the server as it is now. */
     async probe(config: LLMProviderConfig, opts: { signal?: AbortSignal } = {}): Promise<LLMProbeResult> {
-        const c = this.extractConfig(config);
+        const c = extractConfig(config);
         const res = await probeJson(`${c.baseUrl}/props`, {}, opts.signal);
         if (!res.ok) return res;
 
@@ -403,7 +409,7 @@ export class LlamaCppProvider implements LLMProvider {
     }
 
     async getAvailableModels(config: LLMProviderConfig): Promise<LLMModelDefinition[]> {
-        const c = this.extractConfig(config);
+        const c = extractConfig(config);
 
         // Fetch both the model alias and the context window from /props in
         // one round trip; both are dynamic (depend on how the server was
@@ -492,14 +498,9 @@ export class LlamaCppProvider implements LLMProvider {
         systemInstruction: string,
         config: LLMGenerateConfig
     ): AsyncGenerator<LLMStreamChunk> {
-        const c = this.extractConfig(providerConfig);
+        const c = extractConfig(providerConfig);
         const baseUrl = c.baseUrl;
-        let modelId = c.modelId;
-
         const props = await this.fetchProps(baseUrl);
-        if ((modelId === 'local-model' || !modelId) && props.modelAlias) modelId = props.modelAlias;
-
-        const messages = this.toOpenAIMessages(systemInstruction, contents);
 
         let n_keep = -1;
         try {
@@ -509,8 +510,6 @@ export class LlamaCppProvider implements LLMProvider {
                 ]);
             }
         } catch {}
-
-        const thinkingEnabled = c.enableThinking;
 
         const tools = config.tools && config.tools.length > 0
             ? config.tools.map(t => ({
@@ -524,24 +523,12 @@ export class LlamaCppProvider implements LLMProvider {
             : undefined;
 
         const requestBody: Record<string, unknown> = {
-            model: modelId,
-            messages,
+            ...this.chatBody(c, props, systemInstruction, contents),
             stream: true,
             stream_options: { include_usage: true },
             return_progress: true,
-            cache_prompt: true,
             n_keep: n_keep,
-            // A single-slot server gets no id_slot: with it, llama-server no longer fills an empty slot from its RAM prompt cache.
-            ...(props.totalSlots !== null && props.totalSlots >= 2 ? { id_slot: LLAMA_SLOT_ID } : {}),
-            ...(c.temperature != null ? { temperature: c.temperature } : {}),
-            ...(c.frequencyPenalty != null ? { frequency_penalty: c.frequencyPenalty } : {}),
-            ...(c.presencePenalty != null ? { presence_penalty: c.presencePenalty } : {}),
             ...(c.maxOutputTokens != null ? { max_tokens: c.maxOutputTokens } : {}),
-            ...(c.topP != null ? { top_p: c.topP } : {}),
-            ...(c.topK != null ? { top_k: c.topK } : {}),
-            ...(c.minP != null ? { min_p: c.minP } : {}),
-            // llama-server's sampling field is `repeat_penalty`; it has no `repetition_penalty` alias.
-            ...(c.repetitionPenalty != null ? { repeat_penalty: c.repetitionPenalty } : {}),
             ...(tools ? { tools } : {}),
             ...(config.toolConfig ? { tool_choice: config.toolConfig } : {}),
             ...(config.responseSchema && !tools ? {
@@ -553,51 +540,11 @@ export class LlamaCppProvider implements LLMProvider {
                         schema: prepareSchema(config.responseSchema)
                     }
                 }
-            } : {}),
-            chat_template_kwargs: { enable_thinking: thinkingEnabled },
-            ...(thinkingEnabled ? { reasoning_budget_tokens: LLAMA_REASONING_BUDGETS[c.reasoningEffort] } : {})
+            } : {})
         };
 
-        const requestedSnapshot = typeof config.cacheLane === 'string' && config.cacheLane.length > 0
-            ? this.deriveSlotFilename(baseUrl, c.modelId, config.cacheLane)
-            : typeof config.cachedContentName === 'string' && config.cachedContentName.length > 0
-                ? config.cachedContentName
-                : undefined;
-        let snapshotName = c.persistSlot && !LlamaCppProvider.slotSnapshotsUnsupported.has(baseUrl)
-            ? requestedSnapshot
-            : undefined;
-        const readOnly = config.cachedContentReadOnly === true;
-
-        if (snapshotName !== undefined && LlamaCppProvider.slotHolds.get(baseUrl) !== snapshotName) {
-            if (await this.slotSnapshot('restore', baseUrl, snapshotName, config.signal) === 'unsupported') {
-                snapshotName = undefined;
-            }
-        }
-
-        LlamaCppProvider.slotHolds.delete(baseUrl);
-        const response = await fetch(`${baseUrl}/v1/chat/completions`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(requestBody),
-            signal: config.signal
-        });
-
-        if (!response.ok) {
-            let errorMsg = `llama.cpp OAI error (${response.status})`;
-            try {
-                const body = await response.text();
-                console.error('LlamaCpp OAI Error Details:', body);
-                if (body) {
-                    try {
-                        const json = JSON.parse(body);
-                        errorMsg += `: ${json.error?.message || json.message || body}`;
-                    } catch {
-                        errorMsg += `: ${body}`;
-                    }
-                }
-            } catch {}
-            throw new Error(errorMsg);
-        }
+        const snapshotName = await this.restoreSnapshot(c, config);
+        const response = await this.postChat(baseUrl, requestBody, config.signal);
         if (!response.body) throw new Error('No response body');
 
         const toolCallAcc: Record<number, StreamedToolCall> = {};
@@ -658,13 +605,109 @@ export class LlamaCppProvider implements LLMProvider {
             yield { functionCall: this.finalizeToolCall(acc) };
         }
 
-        if (snapshotName === undefined) return;
+        await this.keepSnapshot(baseUrl, snapshotName, config);
+    }
+
+    async getNextTokenCandidates(
+        providerConfig: LLMProviderConfig,
+        contents: LLMContent[],
+        systemInstruction: string,
+        config: LLMNextTokenConfig
+    ): Promise<LLMTokenCandidate[]> {
+        const c = extractConfig(providerConfig);
+        const props = await this.fetchProps(c.baseUrl);
+        const requestBody = {
+            ...this.chatBody(c, props, systemInstruction, contents),
+            max_tokens: 1,
+            logprobs: true,
+            top_logprobs: config.topN
+        };
+
+        const snapshotName = await this.restoreSnapshot(c, config);
+        const response = await this.postChat(c.baseUrl, requestBody, config.signal);
+        const data = await response.json();
+        await this.keepSnapshot(c.baseUrl, snapshotName, config);
+
+        const top: LLMTokenCandidate[] = data.choices?.[0]?.logprobs?.content?.[0]?.top_logprobs ?? [];
+        if (top.length === 0) throw new Error('llama.cpp returned no token probabilities');
+        return top.map(({ token, logprob }) => ({ token, logprob }));
+    }
+
+    /** The request fields every chat completion shares: model, messages, slot, sampling and thinking. */
+    private chatBody(
+        c: LlamaConfig,
+        props: PropsShape,
+        systemInstruction: string,
+        contents: LLMContent[]
+    ): Record<string, unknown> {
+        return {
+            model: c.modelId === 'local-model' && props.modelAlias ? props.modelAlias : c.modelId,
+            messages: this.toOpenAIMessages(systemInstruction, contents),
+            cache_prompt: true,
+            // A single-slot server gets no id_slot: with it, llama-server no longer fills an empty slot from its RAM prompt cache.
+            ...(props.totalSlots !== null && props.totalSlots >= 2 ? { id_slot: LLAMA_SLOT_ID } : {}),
+            ...(c.temperature != null ? { temperature: c.temperature } : {}),
+            ...(c.frequencyPenalty != null ? { frequency_penalty: c.frequencyPenalty } : {}),
+            ...(c.presencePenalty != null ? { presence_penalty: c.presencePenalty } : {}),
+            ...(c.topP != null ? { top_p: c.topP } : {}),
+            ...(c.topK != null ? { top_k: c.topK } : {}),
+            ...(c.minP != null ? { min_p: c.minP } : {}),
+            // llama-server's sampling field is `repeat_penalty`; it has no `repetition_penalty` alias.
+            ...(c.repetitionPenalty != null ? { repeat_penalty: c.repetitionPenalty } : {}),
+            chat_template_kwargs: { enable_thinking: c.enableThinking },
+            ...(c.enableThinking ? { reasoning_budget_tokens: LLAMA_REASONING_BUDGETS[c.reasoningEffort] } : {})
+        };
+    }
+
+    /** POSTs a chat completion; an error status throws with the server's message. */
+    private async postChat(baseUrl: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
+        LlamaCppProvider.slotHolds.delete(baseUrl);
+        const response = await fetch(`${baseUrl}/v1/chat/completions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+            signal
+        });
+        if (response.ok) return response;
+
+        let errorMsg = `llama.cpp OAI error (${response.status})`;
+        try {
+            const text = await response.text();
+            console.error('LlamaCpp OAI Error Details:', text);
+            if (text) {
+                try {
+                    const json = JSON.parse(text);
+                    errorMsg += `: ${json.error?.message || json.message || text}`;
+                } catch {
+                    errorMsg += `: ${text}`;
+                }
+            }
+        } catch {}
+        throw new Error(errorMsg);
+    }
+
+    /** Puts the snapshot the request asks for into slot 0 unless it is already there. Returns the
+     *  snapshot's name, or undefined when the request goes without one. */
+    private async restoreSnapshot(c: LlamaConfig, config: SnapshotOptions): Promise<string | undefined> {
+        const name = typeof config.cacheLane === 'string' && config.cacheLane.length > 0
+            ? this.deriveSlotFilename(c.baseUrl, c.modelId, config.cacheLane)
+            : typeof config.cachedContentName === 'string' && config.cachedContentName.length > 0
+                ? config.cachedContentName
+                : undefined;
+        if (name === undefined || !c.persistSlot || LlamaCppProvider.slotSnapshotsUnsupported.has(c.baseUrl)) return undefined;
+        if (LlamaCppProvider.slotHolds.get(c.baseUrl) === name) return name;
+        return await this.slotSnapshot('restore', c.baseUrl, name, config.signal) === 'unsupported' ? undefined : name;
+    }
+
+    /** Records what slot 0 holds after a completed request, and saves it unless the request is read-only. */
+    private async keepSnapshot(baseUrl: string, name: string | undefined, config: SnapshotOptions): Promise<void> {
+        if (name === undefined) return;
         // No await between the abort check and the record: the request pool lets the next
         // generation start as soon as the caller aborts, and a record set after that would skip its restore.
         if (config.signal?.aborted) return;
-        LlamaCppProvider.slotHolds.set(baseUrl, snapshotName);
-        if (readOnly) return;
-        await this.slotSnapshot('save', baseUrl, snapshotName, config.signal);
+        LlamaCppProvider.slotHolds.set(baseUrl, name);
+        if (config.cachedContentReadOnly === true) return;
+        await this.slotSnapshot('save', baseUrl, name, config.signal);
     }
 
     /** POSTs a slot 0 restore or save. Never throws: a failure, timeout or abort warns and reports
@@ -702,7 +745,7 @@ export class LlamaCppProvider implements LLMProvider {
     }
 
     async countTokens(providerConfig: LLMProviderConfig, _modelId: string, contents: LLMContent[]): Promise<number> {
-        const baseUrl = this.extractConfig(providerConfig).baseUrl;
+        const baseUrl = extractConfig(providerConfig).baseUrl;
         const text = contents.flatMap(c => c.parts).map(p => p.text || '').join('\n');
         if (!text) return 0;
 
@@ -790,10 +833,11 @@ export class LlamaCppProvider implements LLMProvider {
     //     overwritten in place by every save.
     //   - A side line (cacheLane) gets its own file, derived from
     //     (server, model, lane): one file per line, apart from the main one.
-    //   - Restore and save happen only inside a generation that carries
-    //     cachedContentName or cacheLane (generateContentStream): slot 0 is restored
-    //     when slotHolds names another snapshot, and saved after the stream ends.
-    //   - A read-only generation (cachedContentReadOnly) restores its snapshot but
+    //   - Restore and save happen only inside a generateContentStream or
+    //     getNextTokenCandidates request that carries cachedContentName or cacheLane:
+    //     slot 0 is restored when slotHolds names another snapshot, and saved after
+    //     the response has been read to its end.
+    //   - A read-only request (cachedContentReadOnly) restores its snapshot but
     //     does not save it.
     //   - createCache, getCache, deleteCache and deleteAllCaches stay offline and
     //     only clear slotHolds, so the next generation restores its snapshot.
@@ -821,7 +865,7 @@ export class LlamaCppProvider implements LLMProvider {
         _contents: LLMContent[],
         _ttlSeconds: number
     ): Promise<LLMCacheInfo | null> {
-        const { baseUrl } = this.extractConfig(config);
+        const { baseUrl } = extractConfig(config);
         const filename = this.deriveSlotFilename(baseUrl, modelId);
         LlamaCppProvider.slotHolds.delete(baseUrl);
         return {
@@ -835,7 +879,7 @@ export class LlamaCppProvider implements LLMProvider {
     }
 
     async getCache(config: LLMProviderConfig, name: string): Promise<LLMCacheInfo | null> {
-        const { baseUrl, modelId } = this.extractConfig(config);
+        const { baseUrl, modelId } = extractConfig(config);
         LlamaCppProvider.slotHolds.delete(baseUrl);
         return {
             name,
@@ -855,7 +899,7 @@ export class LlamaCppProvider implements LLMProvider {
         return {
             name,
             displayName: name,
-            model: this.extractConfig(_config).modelId,
+            model: extractConfig(_config).modelId,
             createTime: undefined,
             expireTime: this.farFutureExpire(),
             usageMetadata: undefined
@@ -863,12 +907,12 @@ export class LlamaCppProvider implements LLMProvider {
     }
 
     async deleteCache(config: LLMProviderConfig, _name: string): Promise<void> {
-        const { baseUrl } = this.extractConfig(config);
+        const { baseUrl } = extractConfig(config);
         LlamaCppProvider.slotHolds.delete(baseUrl);
     }
 
     async deleteAllCaches(config: LLMProviderConfig): Promise<number> {
-        const { baseUrl } = this.extractConfig(config);
+        const { baseUrl } = extractConfig(config);
         LlamaCppProvider.slotHolds.delete(baseUrl);
         return 0;
     }

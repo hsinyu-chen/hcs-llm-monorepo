@@ -1,0 +1,73 @@
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { setImmediate as nextTurn } from 'node:timers/promises';
+import { LlamaCppProvider } from '../dist/index.js';
+
+const CONFIG = { baseUrl: 'http://localhost:8080' };
+
+let originalFetch;
+let originalError;
+let requests;
+let respond;
+
+beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    originalError = console.error;
+    console.error = () => {};
+    requests = [];
+    respond = () => Response.json({ tokens: [1, 2, 3] });
+    globalThis.fetch = async (input, init = {}) => {
+        const url = String(input);
+        if (!url.endsWith('/tokenize')) throw new Error(`Unexpected fetch: ${url}`);
+        requests.push(JSON.parse(init.body).content);
+        return respond(init.signal);
+    };
+});
+
+afterEach(() => {
+    globalThis.fetch = originalFetch;
+    console.error = originalError;
+});
+
+function count(text = 'Hello') {
+    return new LlamaCppProvider().countTokens(CONFIG, 'test-model', [{ role: 'user', parts: [{ text }] }]);
+}
+
+describe('LlamaCppProvider countTokens', () => {
+    it('answers the number of tokens the server lists, zero included', async () => {
+        assert.equal(await count(), 3);
+        respond = () => Response.json({ tokens: [] });
+        assert.equal(await count(), 0);
+        assert.deepEqual(requests, ['Hello', 'Hello']);
+    });
+
+    it('answers 0 for contents without text and sends nothing', async () => {
+        assert.equal(await count(''), 0);
+        assert.deepEqual(requests, []);
+    });
+
+    it('rejects, and leaves no second rejection behind, when the request fails', async () => {
+        respond = () => { throw new TypeError('Failed to fetch'); };
+        await assert.rejects(count(), /Failed to fetch/);
+        // node:test fails the running test on an unhandled rejection, which is reported after this turn.
+        await nextTurn();
+    });
+
+    it('rejects when the answer has no token list', async () => {
+        respond = () => Response.json({ note: 'no tokens here' });
+        await assert.rejects(count(), /no token list/);
+    });
+
+    it('fails every count waiting on a hung server at once, and counts again afterwards', async t => {
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        respond = signal => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+        const burst = Promise.allSettled([count(), count()]);
+        await nextTurn();
+        t.mock.timers.tick(10_000);
+        assert.deepEqual((await burst).map(r => r.reason?.message), Array(2).fill('Tokenize timed out after 10000ms'));
+        assert.equal(requests.length, 1);
+
+        respond = () => Response.json({ tokens: [1, 2, 3] });
+        assert.equal(await count(), 3);
+    });
+});

@@ -25,6 +25,7 @@ Changes after `8171382` (merge of #10) that a consumer can notice. A breaking ch
 - **Node 22.** `@google/genai` 3.x requires Node 22 when the Gemini provider runs on Node.
 - **`LLMTranslations.settings` has two more required keys**, `apiDefault` and `maxTokensIncludesReasoning`. A translation object built by spreading `DEFAULT_LLM_TRANSLATIONS` picks them up; one written out in full needs them added.
 - **`LLMSettingsComponent.providers` is gone.** The settings component exposes `providerOptions`, a computed list of the registered providers; code that read `providers` reads `providerOptions`.
+- **`countTokens` rejects when it cannot count.** `GeminiProvider.countTokens` answered 0 for a missing API key, a failed request and an answer without a count; it rejects now, as the llama.cpp provider does. Catch the rejection; a 0 is a real count, and no longer has to be treated as a failure. A class that implements `LLMProvider` should do the same.
 
 ### Behavior changes
 
@@ -62,6 +63,7 @@ llama.cpp
 - The provider swaps chat snapshots in and out of slot 0. `createCache`, `getCache` and `deleteCache` touch only the provider's own record; `deleteAllCaches` deletes nothing on the server and returns 0.
 - The provider does not queue requests for slot 0. Send one request at a time to each server for snapshot swapping to pay off.
 - "Persist Slot to Disk" is on when unset, so a profile that never touched it starts writing slot files on the server (each as large as the chat's state). A server started without `--slot-save-path` only logs a warning and generation goes on.
+- `countTokens` rejects when `/tokenize` answers without a token list, instead of answering 0. A failed count no longer leaves an unhandled rejection beside the one the caller handles.
 - `LLMProvider.getNextTokenCandidates` (optional) returns the most likely first tokens of an answer with their log probabilities, in one request that generates one token. Use it to let a model choose among short labels and read how sure it is. Only the llama.cpp provider has it: check for the method, since there is no capability flag, and a class that wraps a provider has to pass it on. It rejects when the server returns no probabilities. The probabilities are those before sampling settings apply; the snapshot fields of `LLMGenerateConfig` work the same here. With thinking on, the first token can belong to the thinking.
 - `LLMGenerateConfig.cacheLane` gives a side line of prompts its own snapshot file on the server, in the same size class as the chat's file; llama-server has no API to delete it. `LLMGenerateConfig.cachedContentReadOnly` uses a snapshot without writing back to it; only for a request that continues that snapshot's conversation, otherwise the next generation of that snapshot skips its restore and recomputes past the point where they differ.
 

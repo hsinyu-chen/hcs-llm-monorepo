@@ -234,6 +234,13 @@ export interface LLMProvider {
         tokenConfig: LLMNextTokenConfig
     ): Promise<LLMTokenCandidate[]>;
 
+    /**
+     * The tokens in `contents`, or an estimate from a provider without a
+     * counter. Rejects when it cannot count (no API key, a failed request, an
+     * answer without a number), so 0 is always an answer. What is counted
+     * depends on the provider: some count only text and leave out tool calls
+     * and tool results, and answer 0 for contents without text.
+     */
     countTokens(config: LLMProviderConfig, modelId: string, contents: LLMContent[]): Promise<number>;
     isConfigured(config: LLMProviderConfig): boolean;
     /**

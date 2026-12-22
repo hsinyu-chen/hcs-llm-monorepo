@@ -770,12 +770,14 @@ export class LlamaCppProvider implements LLMProvider {
         // last task settling (no peer chained after us) clears the map, so
         // the next caller gets a fresh AC and can recover if the server is
         // back. If a peer is already chained, leave the entry alone.
-        task.finally(() => {
+        const dropBurst = () => {
             const current = LlamaCppProvider.countTokenBursts.get(baseUrl);
             if (current && current.tail === task) {
                 LlamaCppProvider.countTokenBursts.delete(baseUrl);
             }
-        });
+        };
+        // Not finally(): it passes a failure on to a second promise that nobody handles.
+        task.then(dropBurst, dropBurst);
         return task;
     }
 
@@ -806,7 +808,8 @@ export class LlamaCppProvider implements LLMProvider {
                 });
                 if (response.ok) {
                     const data = await response.json();
-                    return Array.isArray(data.tokens) ? data.tokens.length : 0;
+                    if (!Array.isArray(data.tokens)) throw new Error('Tokenize answered with no token list');
+                    return data.tokens.length;
                 }
                 const errorBody = await response.text();
                 lastError = new Error(`Tokenize failed (${response.status}): ${errorBody}`);

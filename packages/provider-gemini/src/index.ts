@@ -495,16 +495,12 @@ export class GeminiProvider implements LLMProvider {
     }
 
     async countTokens(config: LLMProviderConfig, model: string, contents: LLMContent[]): Promise<number> {
-        let client;
-        try { client = this.getClient(config); } catch { return 0; }
-        const geminiContents = contents.map(c => this.toGeminiContent(c));
-        try {
-            const response = await client.models.countTokens({ model, contents: geminiContents });
-            return response.totalTokens || 0;
-        } catch (e) {
-            console.warn('Failed to count tokens:', e);
-            return 0;
-        }
+        // The SDK throws on an empty list.
+        if (contents.length === 0) return 0;
+        const client = this.getClient(config);
+        const { totalTokens } = await client.models.countTokens({ model, contents: contents.map(c => this.toGeminiContent(c)) });
+        if (totalTokens === undefined) throw new Error('Gemini answered with no token count');
+        return totalTokens;
     }
 
     async createCache(config: LLMProviderConfig, modelId: string, systemInstruction: string, contents: LLMContent[], ttlSeconds: number): Promise<LLMCacheInfo | null> {

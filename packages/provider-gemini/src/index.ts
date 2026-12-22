@@ -1,18 +1,13 @@
-import { 
-    GoogleGenAI, 
-    ThinkingLevel, 
-    Content, 
-    Part, 
-    CachedContent, 
-    CreateCachedContentParameters, 
-    CreateCachedContentConfig, 
-    GenerateContentParameters, 
+import type {
+    GoogleGenAI,
+    Content,
+    Part,
+    CreateCachedContentParameters,
+    GenerateContentParameters,
     GenerateContentConfig,
     ThinkingConfig,
     Tool,
-    HarmCategory, 
-    HarmBlockThreshold, 
-    Schema 
+    Schema
 } from '@google/genai';
 import {
     LLMProvider,
@@ -42,13 +37,23 @@ interface GeminiModelDefinition extends LLMModelDefinition {
 const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const;
 type GeminiThinkingLevel = typeof THINKING_LEVELS[number];
 
-const SDK_THINKING_LEVELS: Record<GeminiThinkingLevel, ThinkingLevel> = {
-    minimal: ThinkingLevel.MINIMAL,
-    low: ThinkingLevel.LOW,
-    medium: ThinkingLevel.MEDIUM,
-    high: ThinkingLevel.HIGH,
-    xhigh: ThinkingLevel.XHIGH
-};
+type GeminiSdk = typeof import('./sdk.js');
+
+/**
+ * Loads the SDK, or rejects with the reason of `signal` as soon as it is aborted: the download can take long or hang,
+ * and the SDK would still call fetch with an aborted signal.
+ */
+async function loadSdk(signal?: AbortSignal): Promise<GeminiSdk> {
+    signal?.throwIfAborted();
+    let onAbort = () => {};
+    const aborted = new Promise<never>((_, reject) => { onAbort = () => reject(signal?.reason); });
+    signal?.addEventListener('abort', onAbort);
+    try {
+        return await Promise.race([import('./sdk.js'), aborted]);
+    } finally {
+        signal?.removeEventListener('abort', onAbort);
+    }
+}
 
 const PREVIEW_SUFFIX = /-preview(?:-\d{2}-\d{4})?$/;
 
@@ -318,7 +323,7 @@ export class GeminiProvider implements LLMProvider {
     }
 
     /** An unset or unknown stored level is the model's first allowed level, or no budget for a budget model; another level becomes the nearest allowed one. */
-    private thinkingConfig(model: LLMModelDefinition, storedLevel: unknown): ThinkingConfig {
+    private thinkingConfig(sdk: GeminiSdk, model: LLMModelDefinition, storedLevel: unknown): ThinkingConfig {
         const requested = parseThinkingLevel(storedLevel);
         const budgets = model.thinkingBudgetLevelMapping;
         if (budgets) {
@@ -327,7 +332,7 @@ export class GeminiProvider implements LLMProvider {
         }
         const allowed = model.allowedThinkingLevels ?? [];
         const level = requested ? nearestAllowedLevel(requested, allowed) : parseThinkingLevel(allowed[0]);
-        const thinkingLevel = level && SDK_THINKING_LEVELS[level];
+        const thinkingLevel = level && sdk.SDK_THINKING_LEVELS[level];
         return thinkingLevel ? { includeThoughts: true, thinkingLevel } : { includeThoughts: true };
     }
 
@@ -335,10 +340,9 @@ export class GeminiProvider implements LLMProvider {
         return DEFAULT_GEMINI_MODEL_ID;
     }
 
-    private getClient(config: LLMProviderConfig): GoogleGenAI {
+    private async getClient(config: LLMProviderConfig, signal?: AbortSignal): Promise<GoogleGenAI> {
         if (!config.apiKey) throw new Error('Gemini API key is required');
-        // The SDK defaults to v1, which serves no context caching.
-        return new GoogleGenAI({ apiKey: config.apiKey, httpOptions: { apiVersion: 'v1beta' } });
+        return (await loadSdk(signal)).createClient(config.apiKey);
     }
 
     private getModelId(config: LLMProviderConfig): string {
@@ -375,9 +379,6 @@ export class GeminiProvider implements LLMProvider {
         systemInstruction: string,
         genConfig: LLMGenerateConfig
     ): AsyncGenerator<LLMStreamChunk> {
-        // The SDK still calls fetch with an already-aborted signal, so the signal's reason is thrown here before any request is built.
-        genConfig.signal?.throwIfAborted();
-
         const geminiContents = contents.map(c => this.toGeminiContent(c));
         try {
             const stream = await this.sendMessageStream(config, geminiContents, systemInstruction, genConfig);
@@ -437,7 +438,8 @@ export class GeminiProvider implements LLMProvider {
         systemInstruction: string,
         config: LLMGenerateConfig = {}
     ) {
-        const client = this.getClient(providerConfig);
+        const client = await this.getClient(providerConfig, config.signal);
+        const sdk = await loadSdk(config.signal);
         const lastModelId = this.getModelId(providerConfig);
         const cachedContentName = config.cachedContentName;
         const responseSchema = config.responseSchema as Schema;
@@ -445,13 +447,7 @@ export class GeminiProvider implements LLMProvider {
         const currentModel = (await this.getAvailableModels(providerConfig)).find(m => m.id === lastModelId);
 
         const generationConfig: GenerateContentConfig = {
-            safetySettings: [
-                { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.BLOCK_NONE },
-                { category: HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold: HarmBlockThreshold.BLOCK_NONE },
-                { category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold: HarmBlockThreshold.BLOCK_NONE },
-                { category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold: HarmBlockThreshold.BLOCK_NONE },
-                { category: HarmCategory.HARM_CATEGORY_CIVIC_INTEGRITY, threshold: HarmBlockThreshold.BLOCK_NONE }
-            ]
+            safetySettings: sdk.SAFETY_SETTINGS
         };
 
         const maxOutputTokens = config.maxOutputTokens || providerConfig.maxOutputTokens;
@@ -466,7 +462,7 @@ export class GeminiProvider implements LLMProvider {
         // Penalties are never sent: every listed model rejects them.
 
         if (currentModel?.supportsThinking) {
-            generationConfig.thinkingConfig = this.thinkingConfig(currentModel, providerConfig.additionalSettings?.['thinkingLevel']);
+            generationConfig.thinkingConfig = this.thinkingConfig(sdk, currentModel, providerConfig.additionalSettings?.['thinkingLevel']);
         }
 
         if (systemInstruction && !cachedContentName) {
@@ -497,17 +493,18 @@ export class GeminiProvider implements LLMProvider {
     async countTokens(config: LLMProviderConfig, model: string, contents: LLMContent[]): Promise<number> {
         // The SDK throws on an empty list.
         if (contents.length === 0) return 0;
-        const client = this.getClient(config);
-        const { totalTokens } = await client.models.countTokens({ model, contents: contents.map(c => this.toGeminiContent(c)) });
+        const geminiContents = contents.map(c => this.toGeminiContent(c));
+        const client = await this.getClient(config);
+        const { totalTokens } = await client.models.countTokens({ model, contents: geminiContents });
         if (totalTokens === undefined) throw new Error('Gemini answered with no token count');
         return totalTokens;
     }
 
     async createCache(config: LLMProviderConfig, modelId: string, systemInstruction: string, contents: LLMContent[], ttlSeconds: number): Promise<LLMCacheInfo | null> {
         if (!this.hasExplicitCache(modelId)) return null;
-        let client;
-        try { client = this.getClient(config); } catch { return null; }
         const geminiContents = contents.map(c => this.toGeminiContent(c));
+        let client;
+        try { client = await this.getClient(config); } catch { return null; }
         try {
             const params: CreateCachedContentParameters = {
                 model: modelId,
@@ -535,7 +532,7 @@ export class GeminiProvider implements LLMProvider {
 
     async getCache(config: LLMProviderConfig, name: string): Promise<LLMCacheInfo | null> {
         let client;
-        try { client = this.getClient(config); } catch { return null; }
+        try { client = await this.getClient(config); } catch { return null; }
         try {
             const cache = await client.caches.get({ name });
             return {
@@ -551,7 +548,7 @@ export class GeminiProvider implements LLMProvider {
 
     async updateCacheTTL(config: LLMProviderConfig, name: string, ttlSeconds: number): Promise<LLMCacheInfo | null> {
         let client;
-        try { client = this.getClient(config); } catch { return null; }
+        try { client = await this.getClient(config); } catch { return null; }
         try {
             const cache = await client.caches.update({ name, config: { ttl: ttlSeconds + ' s' } });
             return {
@@ -567,13 +564,13 @@ export class GeminiProvider implements LLMProvider {
 
     async deleteCache(config: LLMProviderConfig, name: string): Promise<void> {
         let client;
-        try { client = this.getClient(config); } catch { return; }
+        try { client = await this.getClient(config); } catch { return; }
         try { await client.caches.delete({ name }); } catch (e) {}
     }
 
     async deleteAllCaches(config: LLMProviderConfig): Promise<number> {
         let client;
-        try { client = this.getClient(config); } catch { return 0; }
+        try { client = await this.getClient(config); } catch { return 0; }
         let count = 0;
         try {
             const list = await client.caches.list();

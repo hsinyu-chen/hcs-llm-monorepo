@@ -38,6 +38,7 @@ Gemini
 - An enum that contains the empty string is sent with a substitute value and restored in the response, so the schema no longer fails with 400.
 - Thought signatures written by another provider are dropped from the request; a returned `functionCall` carries its `id`.
 - The Gemini settings component hides the cache switch for models without an explicit cache and has no penalty fields.
+- `@google/genai` is loaded by the first request, not with the provider, so a bundler that splits dynamic imports puts it (about 450 kB minified) in a chunk of its own outside the start-up bundle. Aborting a generation during that load rejects at once. If the load fails, generation and `countTokens` reject with the browser's import error and the cache methods answer as for any other failure; some browsers do not fetch the chunk again until the page is reloaded.
 
 OpenAI
 

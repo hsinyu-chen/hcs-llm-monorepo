@@ -39,8 +39,8 @@ import { GeminiProvider } from '@hcs/llm-provider-gemini';
 
       @if (supportsContextCaching()) {
         <div class="form-group-toggle">
-            <label title="Use Gemini explicit context caching (createCachedContent). Cuts per-turn input cost by reusing the uploaded knowledge base, but Google bills for cache storage by the hour.">Enable Context Cache:</label>
-            <input type="checkbox"
+            <label for="geminiEnableCache" title="Use Gemini explicit context caching (createCachedContent). Cuts per-turn input cost by reusing the uploaded knowledge base, but Google bills for cache storage by the hour.">Enable Context Cache:</label>
+            <input id="geminiEnableCache" type="checkbox"
                    [(ngModel)]="config.settings.additionalSettings!['enableCache']"
                    (ngModelChange)="configChanged.emit()">
         </div>
@@ -49,16 +49,16 @@ import { GeminiProvider } from '@hcs/llm-provider-gemini';
       <div class="advanced-divider">{{ i18n().settings.modelPricingTitle }}</div>
       <div class="form-grid columns-3">
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.customInputPrice }}</label>
-              <input type="number" step="0.01" [(ngModel)]="config.settings.inputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
+              <label for="geminiInputPrice">{{ i18n().settings.customInputPrice }}</label>
+              <input id="geminiInputPrice" type="number" step="0.01" [(ngModel)]="config.settings.inputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
           </div>
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.customCachePrice }}</label>
-              <input type="number" step="0.01" [(ngModel)]="config.settings.cacheInputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
+              <label for="geminiCacheInputPrice">{{ i18n().settings.customCachePrice }}</label>
+              <input id="geminiCacheInputPrice" type="number" step="0.01" [(ngModel)]="config.settings.cacheInputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
           </div>
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.customOutputPrice }}</label>
-              <input type="number" step="0.01" [(ngModel)]="config.settings.outputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
+              <label for="geminiOutputPrice">{{ i18n().settings.customOutputPrice }}</label>
+              <input id="geminiOutputPrice" type="number" step="0.01" [(ngModel)]="config.settings.outputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
           </div>
       </div>
 
@@ -66,20 +66,20 @@ import { GeminiProvider } from '@hcs/llm-provider-gemini';
       
       <div class="form-grid columns-3">
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.temperature }}</label>
-              <input type="number" step="0.1" [(ngModel)]="config.settings.temperature" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
+              <label for="geminiTemperature">{{ i18n().settings.temperature }}</label>
+              <input id="geminiTemperature" type="number" step="0.1" [(ngModel)]="config.settings.temperature" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
           </div>
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.topP }}</label>
-              <input type="number" step="0.05" [(ngModel)]="config.settings.additionalSettings!['topP']" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
+              <label for="geminiTopP">{{ i18n().settings.topP }}</label>
+              <input id="geminiTopP" type="number" step="0.05" [(ngModel)]="config.settings.additionalSettings!['topP']" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
           </div>
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.topK }}</label>
-              <input type="number" step="1" [(ngModel)]="config.settings.additionalSettings!['topK']" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
+              <label for="geminiTopK">{{ i18n().settings.topK }}</label>
+              <input id="geminiTopK" type="number" step="1" [(ngModel)]="config.settings.additionalSettings!['topK']" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
           </div>
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.maxTokens }}</label>
-              <input type="number" step="256" [(ngModel)]="config.settings.maxOutputTokens" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
+              <label for="geminiMaxOutputTokens">{{ i18n().settings.maxTokens }}</label>
+              <input id="geminiMaxOutputTokens" type="number" step="256" [(ngModel)]="config.settings.maxOutputTokens" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
           </div>
       </div>
     </div>

@@ -2,7 +2,7 @@
     <div class="settings-container">
         <div class="settings-header">
             <h2>{{ i18n().settings.title }}</h2>
-            <button class="close-btn" (click)="cancelEdit()">×</button>
+            <button class="close-btn" (click)="cancelEdit()" [attr.aria-label]="i18n().settings.cancel">×</button>
         </div>
 
         @if (!editingConfig()) {
@@ -19,9 +19,12 @@
                         <span class="provider-tag">{{ config.provider }}</span>
                     </div>
                     <div class="card-actions">
-                        <button class="secondary-btn" (click)="editConfig(config)">{{ i18n().settings.edit }}</button>
-                        <button class="secondary-btn" (click)="copyConfig(config)">{{ i18n().settings.copy }}</button>
-                        <button class="danger-btn" (click)="deleteConfig(config.id)">{{ i18n().settings.delete }}</button>
+                        <button class="secondary-btn" (click)="editConfig(config)"
+                            [attr.aria-label]="i18n().settings.edit + ' ' + config.name">{{ i18n().settings.edit }}</button>
+                        <button class="secondary-btn" (click)="copyConfig(config)"
+                            [attr.aria-label]="i18n().settings.copy + ' ' + config.name">{{ i18n().settings.copy }}</button>
+                        <button class="danger-btn" (click)="deleteConfig(config.id)"
+                            [attr.aria-label]="i18n().settings.delete + ' ' + config.name">{{ i18n().settings.delete }}</button>
                     </div>
                 </div>
                 } @empty {
@@ -103,12 +106,13 @@
                     <button class="secondary-btn" (click)="testConnection()" [disabled]="isTesting()">
                         {{ isTesting() ? i18n().settings.testing : i18n().settings.test }}
                     </button>
-                    @if (testStatus(); as status) {
-                    <span class="status-text" [class.success]="status.kind === 'success'"
-                        [class.error]="status.kind === 'error'">
+                    <!-- Always rendered: screen readers announce only text added to an existing live region. -->
+                    <span role="status" class="status-text" [class.success]="testStatus()?.kind === 'success'"
+                        [class.error]="testStatus()?.kind === 'error'">
+                        @if (testStatus(); as status) {
                         {{ testStatusIcons[status.kind] }} {{ status.text }}
+                        }
                     </span>
-                    }
                 </div>
 
                 @if (testResponse()) {

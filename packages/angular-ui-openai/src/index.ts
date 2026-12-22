@@ -44,16 +44,16 @@ export * from './responses-config.js';
 
       <div class="form-grid columns-3">
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.modelInput }} (1M)</label>
-              <input type="number" step="0.01" [(ngModel)]="config.settings.inputPrice" (ngModelChange)="configChanged.emit()">
+              <label for="openaiInputPrice">{{ i18n().settings.modelInput }} (1M)</label>
+              <input id="openaiInputPrice" type="number" step="0.01" [(ngModel)]="config.settings.inputPrice" (ngModelChange)="configChanged.emit()">
           </div>
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.modelCached }} (1M)</label>
-              <input type="number" step="0.01" [(ngModel)]="config.settings.cacheInputPrice" (ngModelChange)="configChanged.emit()">
+              <label for="openaiCacheInputPrice">{{ i18n().settings.modelCached }} (1M)</label>
+              <input id="openaiCacheInputPrice" type="number" step="0.01" [(ngModel)]="config.settings.cacheInputPrice" (ngModelChange)="configChanged.emit()">
           </div>
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.modelOutput }} (1M)</label>
-              <input type="number" step="0.01" [(ngModel)]="config.settings.outputPrice" (ngModelChange)="configChanged.emit()">
+              <label for="openaiOutputPrice">{{ i18n().settings.modelOutput }} (1M)</label>
+              <input id="openaiOutputPrice" type="number" step="0.01" [(ngModel)]="config.settings.outputPrice" (ngModelChange)="configChanged.emit()">
           </div>
       </div>
 
@@ -83,8 +83,8 @@ export * from './responses-config.js';
 
       <div class="advanced-divider">Tool Calling</div>
       <div class="form-group">
-          <label title="Whether the configured endpoint+model supports native OpenAI tool calling. Default Auto = Yes; pin to No for endpoints/models that don't.">Native Tool Calls:</label>
-          <select [ngModel]="nativeToolCallsValue()" (ngModelChange)="setNativeToolCalls($event)">
+          <label for="openaiNativeToolCalls" title="Whether the configured endpoint+model supports native OpenAI tool calling. Default Auto = Yes; pin to No for endpoints/models that don't.">Native Tool Calls:</label>
+          <select id="openaiNativeToolCalls" [ngModel]="nativeToolCallsValue()" (ngModelChange)="setNativeToolCalls($event)">
               <option value="auto">Auto (default: Yes)</option>
               <option value="true">Yes — endpoint supports tools</option>
               <option value="false">No — fall back to JSON</option>
@@ -94,20 +94,20 @@ export * from './responses-config.js';
       <div class="advanced-divider">Extended Config (OpenRouter/O1/O3)</div>
       
       <div class="form-group-toggle">
-        <label>Use Chat Template Kwargs (OpenRouter/etc):</label>
-        <input type="checkbox" [(ngModel)]="config.settings.additionalSettings!['useChatTemplateKwargs']" (ngModelChange)="configChanged.emit()">
+        <label for="openaiUseChatTemplateKwargs">Use Chat Template Kwargs (OpenRouter/etc):</label>
+        <input id="openaiUseChatTemplateKwargs" type="checkbox" [(ngModel)]="config.settings.additionalSettings!['useChatTemplateKwargs']" (ngModelChange)="configChanged.emit()">
       </div>
 
       @if (config.settings.additionalSettings!['useChatTemplateKwargs']) {
         <div class="extra-kwargs-panel">
           <div class="form-group-toggle">
-            <label>Enable Thinking:</label>
-            <input type="checkbox" [(ngModel)]="config.settings.additionalSettings!['enableThinking']" (ngModelChange)="configChanged.emit()">
+            <label for="openaiEnableThinking">Enable Thinking:</label>
+            <input id="openaiEnableThinking" type="checkbox" [(ngModel)]="config.settings.additionalSettings!['enableThinking']" (ngModelChange)="configChanged.emit()">
           </div>
           @if (config.settings.additionalSettings!['enableThinking']) {
             <div class="form-group">
-              <label>Reasoning Effort:</label>
-              <select [ngModel]="config.settings.additionalSettings!['reasoningEffort'] ?? defaultReasoningEffort"
+              <label for="openaiReasoningEffort">Reasoning Effort:</label>
+              <select id="openaiReasoningEffort" [ngModel]="config.settings.additionalSettings!['reasoningEffort'] ?? defaultReasoningEffort"
                       (ngModelChange)="config.settings.additionalSettings!['reasoningEffort'] = $event; configChanged.emit()">
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>

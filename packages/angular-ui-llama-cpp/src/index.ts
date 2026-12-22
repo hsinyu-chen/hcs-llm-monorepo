@@ -36,7 +36,7 @@ import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort 
         <div class="input-with-action">
           <input id="llamaUrl" type="text" [(ngModel)]="config.settings.baseUrl" 
                  placeholder="http://localhost:8080" (ngModelChange)="configChanged.emit()">
-          <button class="refresh-btn" (click)="refreshModel()" [disabled]="isRefreshing()" [title]="'Refresh from server'">
+          <button class="refresh-btn" (click)="refreshModel()" [disabled]="isRefreshing()" title="Refresh from server" aria-label="Refresh from server">
             {{ isRefreshing() ? '...' :'🔄' }}
           </button>
         </div>
@@ -51,16 +51,16 @@ import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort 
       <div class="advanced-divider">{{ i18n().settings.modelPricingTitle }}</div>
       <div class="form-grid columns-3">
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.customInputPrice }}</label>
-              <input type="number" step="0.01" [(ngModel)]="config.settings.inputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
+              <label for="llamaInputPrice">{{ i18n().settings.customInputPrice }}</label>
+              <input id="llamaInputPrice" type="number" step="0.01" [(ngModel)]="config.settings.inputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
           </div>
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.customCachePrice }}</label>
-              <input type="number" step="0.01" [(ngModel)]="config.settings.cacheInputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
+              <label for="llamaCacheInputPrice">{{ i18n().settings.customCachePrice }}</label>
+              <input id="llamaCacheInputPrice" type="number" step="0.01" [(ngModel)]="config.settings.cacheInputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
           </div>
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.customOutputPrice }}</label>
-              <input type="number" step="0.01" [(ngModel)]="config.settings.outputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
+              <label for="llamaOutputPrice">{{ i18n().settings.customOutputPrice }}</label>
+              <input id="llamaOutputPrice" type="number" step="0.01" [(ngModel)]="config.settings.outputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
           </div>
       </div>
 
@@ -68,49 +68,49 @@ import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort 
       
       <div class="form-grid columns-3">
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.temperature }}</label>
-              <input type="number" step="0.1" [(ngModel)]="config.settings.temperature" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
+              <label for="llamaTemperature">{{ i18n().settings.temperature }}</label>
+              <input id="llamaTemperature" type="number" step="0.1" [(ngModel)]="config.settings.temperature" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
           </div>
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.freqPenalty }}</label>
-              <input type="number" step="0.05" [(ngModel)]="config.settings.frequency_penalty" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
+              <label for="llamaFrequencyPenalty">{{ i18n().settings.freqPenalty }}</label>
+              <input id="llamaFrequencyPenalty" type="number" step="0.05" [(ngModel)]="config.settings.frequency_penalty" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
           </div>
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.presPenalty }}</label>
-              <input type="number" step="0.05" [(ngModel)]="config.settings.presence_penalty" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
+              <label for="llamaPresencePenalty">{{ i18n().settings.presPenalty }}</label>
+              <input id="llamaPresencePenalty" type="number" step="0.05" [(ngModel)]="config.settings.presence_penalty" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
           </div>
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.topP }}</label>
-              <input type="number" step="0.05" [(ngModel)]="config.settings.additionalSettings!['topP']" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
+              <label for="llamaTopP">{{ i18n().settings.topP }}</label>
+              <input id="llamaTopP" type="number" step="0.05" [(ngModel)]="config.settings.additionalSettings!['topP']" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
           </div>
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.topK }}</label>
-              <input type="number" step="1" [(ngModel)]="config.settings.additionalSettings!['topK']" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
+              <label for="llamaTopK">{{ i18n().settings.topK }}</label>
+              <input id="llamaTopK" type="number" step="1" [(ngModel)]="config.settings.additionalSettings!['topK']" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
           </div>
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.minP }}</label>
-              <input type="number" step="0.05" [(ngModel)]="config.settings.additionalSettings!['minP']" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
+              <label for="llamaMinP">{{ i18n().settings.minP }}</label>
+              <input id="llamaMinP" type="number" step="0.05" [(ngModel)]="config.settings.additionalSettings!['minP']" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
           </div>
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.repeatPenalty }}</label>
-              <input type="number" step="0.05" [(ngModel)]="config.settings.additionalSettings!['repetitionPenalty']" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
+              <label for="llamaRepetitionPenalty">{{ i18n().settings.repeatPenalty }}</label>
+              <input id="llamaRepetitionPenalty" type="number" step="0.05" [(ngModel)]="config.settings.additionalSettings!['repetitionPenalty']" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
           </div>
           <div class="form-group-vertical">
-              <label>{{ i18n().settings.maxTokens }}</label>
-              <input type="number" step="256" [(ngModel)]="config.settings.maxOutputTokens" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
+              <label for="llamaMaxOutputTokens">{{ i18n().settings.maxTokens }}</label>
+              <input id="llamaMaxOutputTokens" type="number" step="256" [(ngModel)]="config.settings.maxOutputTokens" (ngModelChange)="configChanged.emit()" [placeholder]="i18n().settings.serverDefault">
               <small class="field-hint">{{ i18n().settings.maxTokensIncludesThinking }}</small>
           </div>
       </div>
 
       <div class="advanced-divider">REASONING</div>
       <div class="form-group-toggle">
-          <label>Enable Thinking:</label>
-          <input type="checkbox" [(ngModel)]="config.settings.additionalSettings!['enableThinking']" (ngModelChange)="configChanged.emit()">
+          <label for="llamaEnableThinking">Enable Thinking:</label>
+          <input id="llamaEnableThinking" type="checkbox" [(ngModel)]="config.settings.additionalSettings!['enableThinking']" (ngModelChange)="configChanged.emit()">
       </div>
       @if (config.settings.additionalSettings!['enableThinking']) {
         <div class="form-group">
-            <label>Reasoning Effort (Budget):</label>
-            <select [ngModel]="resolveReasoningEffort(config.settings.additionalSettings!['reasoningEffort'])"
+            <label for="llamaReasoningEffort">Reasoning Effort (Budget):</label>
+            <select id="llamaReasoningEffort" [ngModel]="resolveReasoningEffort(config.settings.additionalSettings!['reasoningEffort'])"
                     (ngModelChange)="config.settings.additionalSettings!['reasoningEffort'] = $event; configChanged.emit()">
                 @for (effort of reasoningEfforts; track effort.value) {
                     <option [value]="effort.value">{{ effort.label }}</option>
@@ -121,8 +121,8 @@ import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort 
 
       <div class="advanced-divider">TOOL CALLING</div>
       <div class="form-group">
-          <label title="Whether the loaded GGUF's chat template supports native function calling (Hermes / Llama 3.1+ / Qwen 2.5+ / Mistral). Auto runs a /props chat_template probe at runtime; Yes/No pin the answer.">Native Tool Calls:</label>
-          <select [ngModel]="nativeToolCallsValue()" (ngModelChange)="setNativeToolCalls($event)">
+          <label for="llamaNativeToolCalls" title="Whether the loaded GGUF's chat template supports native function calling (Hermes / Llama 3.1+ / Qwen 2.5+ / Mistral). Auto runs a /props chat_template probe at runtime; Yes/No pin the answer.">Native Tool Calls:</label>
+          <select id="llamaNativeToolCalls" [ngModel]="nativeToolCallsValue()" (ngModelChange)="setNativeToolCalls($event)">
               <option value="auto">Auto (probe chat_template)</option>
               <option value="true">Yes — model supports tools</option>
               <option value="false">No — fall back to JSON</option>
@@ -131,8 +131,8 @@ import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort 
 
       <div class="advanced-divider">PROMPT CACHE (SLOT SAVE)</div>
       <div class="form-group-toggle">
-          <label title="On: each generation that uses the prompt cache saves the slot to disk afterward, except a read-only one that continues an existing snapshot, and the slot is restored before that cache is used again. Requires starting llama-server with --slot-save-path <dir>; each saved file is as large as the conversation's state. Off: nothing is saved or restored; after another request has used the slot, switching back relies on the server's own RAM prompt cache.">Persist Slot to Disk:</label>
-          <input type="checkbox" [ngModel]="config.settings.additionalSettings!['enableCacheSlot'] !== false"
+          <label for="llamaEnableCacheSlot" title="On: each generation that uses the prompt cache saves the slot to disk afterward, except a read-only one that continues an existing snapshot, and the slot is restored before that cache is used again. Requires starting llama-server with --slot-save-path <dir>; each saved file is as large as the conversation's state. Off: nothing is saved or restored; after another request has used the slot, switching back relies on the server's own RAM prompt cache.">Persist Slot to Disk:</label>
+          <input id="llamaEnableCacheSlot" type="checkbox" [ngModel]="config.settings.additionalSettings!['enableCacheSlot'] !== false"
                  (ngModelChange)="config.settings.additionalSettings!['enableCacheSlot'] = $event; configChanged.emit()">
       </div>
     </div>

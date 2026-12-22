@@ -1,0 +1,131 @@
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { OpenAIProvider } from '../dist/index.js';
+
+const USER_HELLO = [{ role: 'user', parts: [{ text: 'Hello' }] }];
+
+let originalFetch;
+let events;
+let sentMessages;
+
+beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    globalThis.fetch = async (_input, init) => {
+        sentMessages = JSON.parse(init.body).messages;
+        const body = events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n';
+        return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
+    };
+});
+
+afterEach(() => {
+    globalThis.fetch = originalFetch;
+});
+
+async function generate(streamed, contents = USER_HELLO) {
+    events = streamed;
+    const chunks = [];
+    const config = { baseUrl: 'http://openai.test/v1', modelId: 'test-model' };
+    for await (const chunk of new OpenAIProvider().generateContentStream(config, contents, '', {})) chunks.push(chunk);
+    return chunks;
+}
+
+const choice = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
+const toolCalls = (...tool_calls) => choice({ tool_calls });
+const finish = reason => choice({}, reason);
+const delta = (index, name, argumentsDelta) => ({ functionCallDelta: { index, name, argumentsDelta } });
+
+describe('OpenAIProvider stream', () => {
+    it('streams the pieces of one call, then the whole call and the finish reason', async () => {
+        const chunks = await generate([
+            toolCalls({ index: 0, id: 'a', type: 'function', function: { name: 'look', arguments: '' } }),
+            toolCalls({ index: 0, function: { arguments: '{"at"' } }),
+            toolCalls({ index: 0, function: { arguments: ':"door"}' } }),
+            finish('tool_calls')
+        ]);
+        assert.deepEqual(chunks, [
+            delta(0, 'look', ''),
+            delta(0, 'look', '{"at"'),
+            delta(0, 'look', ':"door"}'),
+            { functionCall: { id: 'a', name: 'look', args: { at: 'door' } } },
+            { finishReason: 'tool_calls' }
+        ]);
+    });
+
+    it('tells interleaved parallel calls apart by index', async () => {
+        const chunks = await generate([
+            toolCalls(
+                { index: 0, id: 'a', function: { name: 'look', arguments: '{"at"' } },
+                { index: 1, id: 'b', function: { name: 'walk', arguments: '{"to"' } }
+            ),
+            toolCalls({ index: 1, function: { arguments: ':"hall"}' } }),
+            toolCalls({ index: 0, function: { arguments: ':"door"}' } }),
+            finish('tool_calls')
+        ]);
+        assert.deepEqual(chunks, [
+            delta(0, 'look', '{"at"'),
+            delta(1, 'walk', '{"to"'),
+            delta(1, 'walk', ':"hall"}'),
+            delta(0, 'look', ':"door"}'),
+            { functionCall: { id: 'a', name: 'look', args: { at: 'door' } } },
+            { functionCall: { id: 'b', name: 'walk', args: { to: 'hall' } } },
+            { finishReason: 'tool_calls' }
+        ]);
+    });
+
+    it('passes on stop after the text and before the usage', async () => {
+        const chunks = await generate([
+            choice({ content: 'Hi' }),
+            finish('stop'),
+            { choices: [], usage: { prompt_tokens: 3, completion_tokens: 1 } }
+        ]);
+        assert.deepEqual(chunks, [
+            { text: 'Hi' },
+            { finishReason: 'stop' },
+            { usageMetadata: { prompt: 3, candidates: 1, cached: 0 } }
+        ]);
+    });
+
+    it('passes on length after a half-written call', async () => {
+        const chunks = await generate([
+            toolCalls({ index: 0, id: 'a', function: { name: 'look', arguments: '{"at":"do' } }),
+            finish('length')
+        ]);
+        assert.deepEqual(chunks, [
+            delta(0, 'look', '{"at":"do'),
+            { functionCall: { id: 'a', name: 'look', args: { _raw: '{"at":"do' } } },
+            { finishReason: 'length' }
+        ]);
+    });
+
+    it('sends the finish reason once when the server repeats it', async () => {
+        const chunks = await generate([choice({ content: 'Hi' }, 'stop'), finish('stop')]);
+        assert.deepEqual(chunks, [{ text: 'Hi' }, { finishReason: 'stop' }]);
+    });
+
+    it('still sends the whole call, without a finish reason, when the stream ends without one', async () => {
+        const chunks = await generate([toolCalls({ index: 0, id: 'a', function: { name: 'look', arguments: '{}' } })]);
+        assert.deepEqual(chunks, [delta(0, 'look', '{}'), { functionCall: { id: 'a', name: 'look', args: {} } }]);
+    });
+});
+
+describe('OpenAIProvider history', () => {
+    it('leaves out a model turn with neither text nor tool calls and keeps the generated call ids', async () => {
+        await generate([finish('stop')], [
+            { role: 'user', parts: [{ text: 'Go' }] },
+            { role: 'model', parts: [{ text: 'Hmm', thought: true }] },
+            { role: 'user', parts: [{ text: 'Go on' }] },
+            { role: 'model', parts: [{ functionCall: { name: 'look', args: {} } }] },
+            { role: 'user', parts: [{ functionResponse: { name: 'look', response: { ok: true } } }] }
+        ]);
+        assert.deepEqual(sentMessages, [
+            { role: 'user', content: 'Go' },
+            { role: 'user', content: 'Go on' },
+            {
+                role: 'assistant',
+                content: null,
+                tool_calls: [{ id: 'call_1_0', type: 'function', function: { name: 'look', arguments: '{}' } }]
+            },
+            { role: 'tool', tool_call_id: 'call_1_0', content: '{"ok":true}' }
+        ]);
+    });
+});

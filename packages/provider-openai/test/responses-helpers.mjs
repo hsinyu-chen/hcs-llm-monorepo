@@ -13,6 +13,12 @@ export const completed = (usage = { input_tokens: 10, output_tokens: 4, input_to
     ({ type: 'response.completed', response: { status: 'completed', usage } });
 export const textDelta = delta => ({ type: 'response.output_text.delta', delta });
 export const reasoningDone = encrypted => ({ type: 'response.output_item.done', item: { type: 'reasoning', summary: [], encrypted_content: encrypted } });
+export const functionCallAdded = (outputIndex, callId, name) => ({
+    type: 'response.output_item.added',
+    output_index: outputIndex,
+    item: { type: 'function_call', id: `fc_${callId}`, call_id: callId, name, arguments: '' }
+});
+export const argumentsDelta = (outputIndex, delta) => ({ type: 'response.function_call_arguments.delta', output_index: outputIndex, delta });
 export const functionCallDone = (callId, name, args) =>
     ({ type: 'response.output_item.done', item: { type: 'function_call', id: `fc_${callId}`, call_id: callId, name, arguments: args } });
 

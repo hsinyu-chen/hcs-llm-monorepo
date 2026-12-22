@@ -9,6 +9,8 @@ import {
     LLMModelDefinition,
     LLMPricingRates,
     LLMProbeResult,
+    StreamedToolCall,
+    addToolCallPiece,
     pairToolCallIds,
     parseToolArguments,
     prepareSchema,
@@ -23,12 +25,6 @@ import {
     probeModels,
     profileRates
 } from './shared.js';
-
-interface OpenAIToolCallAccumulator {
-    id: string;
-    name: string;
-    argsBuffer: string;
-}
 
 /** Reasoning effort sent in chat_template_kwargs when the profile sets none. */
 export const OPENAI_DEFAULT_REASONING_EFFORT = 'low';
@@ -151,9 +147,8 @@ export class OpenAIProvider implements LLMProvider {
                     textParts.push(p.text);
                 }
             }
-            const msg: any = { role: 'assistant' };
-            if (textParts.length > 0) msg.content = textParts.join('\n');
-            else if (toolCalls.length > 0) msg.content = null;
+            if (textParts.length === 0 && toolCalls.length === 0) continue;
+            const msg: any = { role: 'assistant', content: textParts.length > 0 ? textParts.join('\n') : null };
             if (toolCalls.length > 0) msg.tool_calls = toolCalls;
             messages.push(msg);
         }
@@ -265,7 +260,8 @@ export class OpenAIProvider implements LLMProvider {
 
             if (!response.body) throw new Error('No response body from server.');
 
-            const toolCallAcc: Record<number, OpenAIToolCallAccumulator> = {};
+            const toolCallAcc: Record<number, StreamedToolCall> = {};
+            let finished = false;
 
             for await (const payload of readSseData(response.body)) {
                 try {
@@ -283,11 +279,8 @@ export class OpenAIProvider implements LLMProvider {
 
                     if (Array.isArray(delta?.tool_calls)) {
                         for (const tc of delta.tool_calls) {
-                            const idx = tc.index ?? 0;
-                            const acc = toolCallAcc[idx] ??= { id: '', name: '', argsBuffer: '' };
-                            if (tc.id) acc.id = tc.id;
-                            if (tc.function?.name) acc.name = tc.function.name;
-                            if (tc.function?.arguments) acc.argsBuffer += tc.function.arguments;
+                            const functionCallDelta = addToolCallPiece(toolCallAcc, tc);
+                            if (functionCallDelta) yield { functionCallDelta };
                         }
                     }
 
@@ -296,6 +289,11 @@ export class OpenAIProvider implements LLMProvider {
                             yield { functionCall: this.finalizeToolCall(acc) };
                         }
                         for (const k of Object.keys(toolCallAcc)) delete toolCallAcc[k as unknown as number];
+                    }
+
+                    if (finishReason && !finished) {
+                        finished = true;
+                        yield { finishReason };
                     }
 
                     if (data.usage) {
@@ -325,7 +323,7 @@ export class OpenAIProvider implements LLMProvider {
         return estimateTokens(contents);
     }
 
-    private finalizeToolCall(acc: OpenAIToolCallAccumulator): LLMFunctionCall {
+    private finalizeToolCall(acc: StreamedToolCall): LLMFunctionCall {
         return { id: acc.id || undefined, name: acc.name, args: parseToolArguments(acc.argsBuffer) };
     }
 }

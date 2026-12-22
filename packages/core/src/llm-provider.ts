@@ -17,6 +17,19 @@ export interface LLMFunctionCall {
     args: Record<string, unknown>;
 }
 
+/**
+ * A raw, possibly incomplete piece of one call's argument JSON, for progress display and monitoring.
+ * The complete `functionCall` chunk still follows and is the only thing to execute.
+ * A provider whose API only delivers whole calls (Gemini) never emits it.
+ */
+export interface LLMFunctionCallDelta {
+    /** 0-based position of the call in this response. */
+    index: number;
+    name: string;
+    /** Empty when only the name has arrived. */
+    argumentsDelta: string;
+}
+
 export interface LLMFunctionResponse {
     /** Echoed from the originating LLMFunctionCall.id when present. Required for OpenAI threading; ignored by Gemini. */
     id?: string;
@@ -76,6 +89,8 @@ export interface LLMStreamChunk {
     thoughtSignature?: string;
     usageMetadata?: LLMUsageMetadata;
     functionCall?: LLMFunctionCall;
+    functionCallDelta?: LLMFunctionCallDelta;
+    /** The provider's own value, not normalized across providers; a usage chunk may still follow. */
     finishReason?: string;
 }
 

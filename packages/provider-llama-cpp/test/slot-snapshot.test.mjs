@@ -136,6 +136,16 @@ describe('LlamaCppProvider slot snapshots', () => {
         assert.deepEqual(takeCalls(), RESTORE_GENERATE_SAVE);
     });
 
+    it('hands out the finish reason before the save', async () => {
+        const stream = start('http://finish-reason.test', { name: 'A' });
+        const texts = [(await stream.next()).value, (await stream.next()).value];
+        assert.deepEqual(texts, [{ text: 'Hi' }, { text: ' there' }]);
+        assert.deepEqual((await stream.next()).value, { finishReason: 'stop' });
+        assert.deepEqual(calls, ['restore A', 'generate']);
+        assert.equal((await stream.next()).done, true);
+        assert.deepEqual(takeCalls(), RESTORE_GENERATE_SAVE);
+    });
+
     it('skips the restore when slot 0 already holds the snapshot', async () => {
         const url = 'http://repeat.test';
         await generate(url, { name: 'A' });
@@ -208,6 +218,7 @@ describe('LlamaCppProvider slot snapshots', () => {
         const stream = start(url, { name: 'A', signal: ac.signal });
         assert.deepEqual((await stream.next()).value, { text: 'Hi' });
         assert.deepEqual((await stream.next()).value, { text: ' there' });
+        assert.deepEqual((await stream.next()).value, { finishReason: 'stop' });
         ac.abort();
         assert.equal((await stream.next()).done, true);
         assert.deepEqual(takeCalls(), ['generate']);

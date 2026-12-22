@@ -10,6 +10,8 @@ import {
     LLMCacheInfo,
     LLMProbeResult,
     LLMProbeSampling,
+    StreamedToolCall,
+    addToolCallPiece,
     pairToolCallIds,
     parseToolArguments,
     prepareSchema,
@@ -17,12 +19,6 @@ import {
     readSseData,
     toolResultPayload
 } from '@hcs/llm-core';
-
-interface LlamaCppToolCallAccumulator {
-    id: string;
-    name: string;
-    argsBuffer: string;
-}
 
 interface PropsShape {
     modelAlias: string | null;
@@ -393,9 +389,8 @@ export class LlamaCppProvider implements LLMProvider {
                     textParts.push(p.text);
                 }
             }
-            const msg: any = { role: 'assistant' };
-            if (textParts.length > 0) msg.content = textParts.join('\n');
-            else if (toolCalls.length > 0) msg.content = null;
+            if (textParts.length === 0 && toolCalls.length === 0) continue;
+            const msg: any = { role: 'assistant', content: textParts.length > 0 ? textParts.join('\n') : null };
             if (toolCalls.length > 0) msg.tool_calls = toolCalls;
             messages.push(msg);
         }
@@ -403,7 +398,7 @@ export class LlamaCppProvider implements LLMProvider {
         return messages;
     }
 
-    private finalizeToolCall(acc: LlamaCppToolCallAccumulator): LLMFunctionCall {
+    private finalizeToolCall(acc: StreamedToolCall): LLMFunctionCall {
         return { id: acc.id || undefined, name: acc.name, args: parseToolArguments(acc.argsBuffer) };
     }
 
@@ -605,7 +600,8 @@ export class LlamaCppProvider implements LLMProvider {
         }
         if (!response.body) throw new Error('No response body');
 
-        const toolCallAcc: Record<number, LlamaCppToolCallAccumulator> = {};
+        const toolCallAcc: Record<number, StreamedToolCall> = {};
+        let finished = false;
 
         for await (const payload of readSseData(response.body)) {
             try {
@@ -617,11 +613,8 @@ export class LlamaCppProvider implements LLMProvider {
 
                 if (Array.isArray(delta?.tool_calls)) {
                     for (const tc of delta.tool_calls) {
-                        const idx = tc.index ?? 0;
-                        const acc = toolCallAcc[idx] ??= { id: '', name: '', argsBuffer: '' };
-                        if (tc.id) acc.id = tc.id;
-                        if (tc.function?.name) acc.name = tc.function.name;
-                        if (tc.function?.arguments) acc.argsBuffer += tc.function.arguments;
+                        const functionCallDelta = addToolCallPiece(toolCallAcc, tc);
+                        if (functionCallDelta) yield { functionCallDelta };
                     }
                 }
 
@@ -630,6 +623,11 @@ export class LlamaCppProvider implements LLMProvider {
                         yield { functionCall: this.finalizeToolCall(acc) };
                     }
                     for (const k of Object.keys(toolCallAcc)) delete toolCallAcc[k as unknown as number];
+                }
+
+                if (finishReason && !finished) {
+                    finished = true;
+                    yield { finishReason };
                 }
 
                 if (data.usage || data.timings || data.prompt_progress) {

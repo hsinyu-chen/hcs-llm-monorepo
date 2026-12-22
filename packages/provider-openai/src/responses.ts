@@ -341,6 +341,9 @@ export class OpenAIResponsesProvider implements LLMProvider {
         };
         const signatureOnly = (): LLMStreamChunk => signed({ thought: true, text: '' });
 
+        // Keyed by `output_index`, which counts reasoning and message items too and so is not the call's own position.
+        const streamedCalls = new Map<number, { index: number; name: string }>();
+
         let refusal = '';
         let finish: LLMStreamChunk | undefined;
 
@@ -360,6 +363,20 @@ export class OpenAIResponsesProvider implements LLMProvider {
                 case 'response.refusal.delta':
                     refusal += event.delta;
                     break;
+                case 'response.output_item.added': {
+                    const item = event.item;
+                    if (item?.type === 'function_call') {
+                        const call = { index: streamedCalls.size, name: item.name };
+                        streamedCalls.set(event.output_index, call);
+                        yield { functionCallDelta: { ...call, argumentsDelta: item.arguments ?? '' } };
+                    }
+                    break;
+                }
+                case 'response.function_call_arguments.delta': {
+                    const call = streamedCalls.get(event.output_index);
+                    if (call) yield { functionCallDelta: { ...call, argumentsDelta: event.delta } };
+                    break;
+                }
                 case 'response.output_item.done': {
                     const item = event.item;
                     if (item?.type === 'reasoning' && item.encrypted_content) {

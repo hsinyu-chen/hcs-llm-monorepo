@@ -2,10 +2,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { OpenAIResponsesProvider } from '../dist/index.js';
 import {
-    USER_HELLO, completed, functionCallDone, generate, providerConfig, reasoningDone, requests, respondWith, sse, textDelta
+    USER_HELLO, argumentsDelta, completed, functionCallAdded, functionCallDone, generate, providerConfig, reasoningDone, requests,
+    respondWith, sse, textDelta
 } from './responses-helpers.mjs';
 
 const summaryDelta = delta => ({ type: 'response.reasoning_summary_text.delta', delta });
+const callDelta = (index, name, argumentsDelta) => ({ functionCallDelta: { index, name, argumentsDelta } });
+const FINISH = { usageMetadata: { prompt: 10, candidates: 4, cached: 6 }, finishReason: 'stop' };
 
 describe('OpenAIResponsesProvider stream', () => {
     it('yields text, reasoning summaries as thoughts, then usage with a stop finish', async () => {
@@ -23,6 +26,67 @@ describe('OpenAIResponsesProvider stream', () => {
         respondWith(sse(functionCallDone('call_1', 'look', '{"at":"door"}'), completed()));
         const { chunks } = await generate();
         assert.deepEqual(chunks[0], { functionCall: { id: 'call_1', name: 'look', args: { at: 'door' } } });
+    });
+
+    it('streams the pieces of a call after a reasoning item from index 0 and keeps the signature for the whole call', async () => {
+        respondWith(sse(
+            { type: 'response.output_item.added', output_index: 0, item: { type: 'reasoning', summary: [] } },
+            reasoningDone('enc1'),
+            functionCallAdded(1, 'call_1', 'look'),
+            argumentsDelta(1, '{"at"'),
+            argumentsDelta(1, ':"door"}'),
+            functionCallDone('call_1', 'look', '{"at":"door"}'),
+            completed()
+        ));
+        const { chunks } = await generate();
+        assert.deepEqual(chunks, [
+            callDelta(0, 'look', ''),
+            callDelta(0, 'look', '{"at"'),
+            callDelta(0, 'look', ':"door"}'),
+            { functionCall: { id: 'call_1', name: 'look', args: { at: 'door' } }, thoughtSignature: 'openai-responses:enc1' },
+            FINISH
+        ]);
+    });
+
+    it('tells interleaved parallel calls apart by their own position', async () => {
+        respondWith(sse(
+            { type: 'response.output_item.added', output_index: 0, item: { type: 'message', role: 'assistant', content: [] } },
+            functionCallAdded(1, 'call_1', 'look'),
+            functionCallAdded(2, 'call_2', 'walk'),
+            argumentsDelta(2, '{"to"'),
+            argumentsDelta(1, '{"at":"door"}'),
+            argumentsDelta(2, ':"hall"}'),
+            functionCallDone('call_1', 'look', '{"at":"door"}'),
+            functionCallDone('call_2', 'walk', '{"to":"hall"}'),
+            completed()
+        ));
+        const { chunks } = await generate();
+        assert.deepEqual(chunks, [
+            callDelta(0, 'look', ''),
+            callDelta(1, 'walk', ''),
+            callDelta(1, 'walk', '{"to"'),
+            callDelta(0, 'look', '{"at":"door"}'),
+            callDelta(1, 'walk', ':"hall"}'),
+            { functionCall: { id: 'call_1', name: 'look', args: { at: 'door' } } },
+            { functionCall: { id: 'call_2', name: 'walk', args: { to: 'hall' } } },
+            FINISH
+        ]);
+    });
+
+    it('sends a half-written call and then the reason when the response is incomplete', async () => {
+        respondWith(sse(
+            functionCallAdded(0, 'call_1', 'look'),
+            argumentsDelta(0, '{"at":"do'),
+            functionCallDone('call_1', 'look', '{"at":"do'),
+            { type: 'response.incomplete', response: { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } } }
+        ));
+        const { chunks } = await generate();
+        assert.deepEqual(chunks, [
+            callDelta(0, 'look', ''),
+            callDelta(0, 'look', '{"at":"do'),
+            { functionCall: { id: 'call_1', name: 'look', args: { _raw: '{"at":"do' } } },
+            { usageMetadata: { prompt: 0, candidates: 0, cached: 0 }, finishReason: 'max_output_tokens' }
+        ]);
     });
 
     it('keeps arguments that are not JSON under _raw', async () => {

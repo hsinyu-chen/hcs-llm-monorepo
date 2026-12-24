@@ -160,8 +160,9 @@ export interface LLMProviderCapabilities {
     /**
      * True when the provider can route LLMGenerateConfig.tools to the model's
      * native function-calling API and stream back LLMFunctionCall chunks.
-     * Callers may still fall back to JSON-schema (responseSchema) prompting
-     * when this is false or when a profile explicitly opts out.
+     * `additionalSettings.supportsNativeToolCalls` of the profile decides when
+     * it is a boolean. Callers may fall back to JSON-schema (responseSchema)
+     * prompting when this is false; a request that carries tools is sent either way.
      * For local providers this depends on the loaded model's chat template
      * supporting tool calls (Hermes / Llama 3.1+ / Qwen 2.5 / Mistral, …);
      * mismatched models will silently degrade to plain text output.
@@ -170,7 +171,9 @@ export interface LLMProviderCapabilities {
     /**
      * True when the model can emit multiple tool calls in a single turn
      * (the agent loop sends N tool responses back as one user message,
-     * saving N-1 LLM round-trips). Implies supportsNativeToolCalls.
+     * saving N-1 LLM round-trips). Counts only with supportsNativeToolCalls.
+     * `additionalSettings.supportsParallelToolCalls` of the profile decides
+     * when it is a boolean.
      * For local providers this depends on the chat template — read from
      * /props chat_template_caps.supports_parallel_tool_calls when available.
      */

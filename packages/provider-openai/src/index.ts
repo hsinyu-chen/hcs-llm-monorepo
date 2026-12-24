@@ -16,6 +16,7 @@ import {
     parseToolArguments,
     prepareSchema,
     readSseJson,
+    toolCallCapabilities,
     toolResultPayload
 } from '@hcs/llm-core';
 import {
@@ -73,27 +74,14 @@ export class OpenAIProvider implements LLMProvider {
     }
 
     getCapabilities(config?: LLMProviderConfig): LLMProviderCapabilities {
-        // OpenAI provider also fronts OpenRouter / Together / self-hosted
-        // proxies, where tool-call support varies. Read the per-profile
-        // override; default to true since the major modern endpoints
-        // (api.openai.com, OpenRouter, Together) all support tools.
-        const flag = config?.additionalSettings?.['supportsNativeToolCalls'];
-        const supportsNativeToolCalls = typeof flag === 'boolean' ? flag : true;
-        // Parallel tool calls follow the same default — modern OpenAI models
-        // and major proxies support them; users can pin No on legacy
-        // endpoints via additionalSettings.supportsParallelToolCalls.
-        const parallelFlag = config?.additionalSettings?.['supportsParallelToolCalls'];
-        const supportsParallelToolCalls = typeof parallelFlag === 'boolean'
-            ? parallelFlag
-            : supportsNativeToolCalls;
         return {
             supportsContextCaching: false,
             supportsThinking: false,
             supportsStructuredOutput: true,
             isLocalProvider: false,
             supportsSpeedMetrics: false,
-            supportsNativeToolCalls,
-            supportsParallelToolCalls
+            // api.openai.com and the major proxies support tools; a profile turns them off for an endpoint that does not.
+            ...toolCallCapabilities(config, true)
         };
     }
 

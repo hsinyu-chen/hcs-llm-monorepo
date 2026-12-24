@@ -30,6 +30,8 @@ interface TestStatus {
     text: string;
 }
 
+type NativeToolCallsChoice = 'auto' | 'yes' | 'no';
+
 // These would normally be imported from the provider-ui packages
 // If we haven't created them yet, we'll need to define where they come from.
 // For now, I'll assume they will be provided via a registry or injected.
@@ -132,6 +134,21 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
                 settings: { ...current.settings, modelId: defaultModelId }
             });
         }
+    }
+
+    /** The edited profile's `supportsNativeToolCalls`; 'auto' leaves it unset. Read on every check, since the form writes the profile in place. */
+    nativeToolCalls(): NativeToolCallsChoice {
+        const setting = this.editingConfig()?.settings.additionalSettings?.['supportsNativeToolCalls'];
+        if (typeof setting !== 'boolean') return 'auto';
+        return setting ? 'yes' : 'no';
+    }
+
+    setNativeToolCalls(choice: NativeToolCallsChoice) {
+        const config = this.editingConfig();
+        if (!config) return;
+        const settings = config.settings.additionalSettings ??= {};
+        if (choice === 'auto') delete settings['supportsNativeToolCalls'];
+        else settings['supportsNativeToolCalls'] = choice === 'yes';
     }
 
     testStatus = signal<TestStatus | null>(null);

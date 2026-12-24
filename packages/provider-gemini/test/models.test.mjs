@@ -232,3 +232,14 @@ describe('GeminiProvider explicit caching', () => {
         assert.ok(fetched[0].includes('/v1beta/cachedContents'), fetched[0]);
     });
 });
+
+describe('GeminiProvider tool call support', () => {
+    it('is on unless the profile turns it off', () => {
+        const toolCalls = config => {
+            const { supportsNativeToolCalls, supportsParallelToolCalls } = new GeminiProvider().getCapabilities(config);
+            return [supportsNativeToolCalls, supportsParallelToolCalls];
+        };
+        assert.deepEqual(toolCalls(), [true, true]);
+        assert.deepEqual(toolCalls({ additionalSettings: { supportsNativeToolCalls: false } }), [false, false]);
+    });
+});

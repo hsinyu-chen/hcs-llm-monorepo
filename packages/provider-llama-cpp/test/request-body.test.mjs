@@ -204,3 +204,15 @@ describe('LlamaCppProvider request body', () => {
         assert.equal(usage.candidates, 1);
     });
 });
+
+describe('LlamaCppProvider tool call support', () => {
+    it('is off unless the profile turns it on', () => {
+        const toolCalls = config => {
+            const { supportsNativeToolCalls, supportsParallelToolCalls } = new LlamaCppProvider().getCapabilities(config);
+            return [supportsNativeToolCalls, supportsParallelToolCalls];
+        };
+        assert.deepEqual(toolCalls(), [false, false]);
+        assert.deepEqual(toolCalls({ additionalSettings: { supportsNativeToolCalls: true } }), [true, false]);
+        assert.deepEqual(toolCalls({ additionalSettings: { supportsParallelToolCalls: true } }), [false, true]);
+    });
+});

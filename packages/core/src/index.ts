@@ -5,6 +5,7 @@ export * from './llm-manager.js';
 export * from './probe.js';
 export * from './sse.js';
 export * from './schema.js';
+export * from './tool-call-capabilities.js';
 export * from './tool-call-ids.js';
 export * from './tool-call-payloads.js';
 export * from './tool-call-stream.js';

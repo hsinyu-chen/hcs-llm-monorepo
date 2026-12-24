@@ -20,6 +20,7 @@ import {
     prepareSchema,
     probeJson,
     readSseJson,
+    toolCallCapabilities,
     toolResultPayload
 } from '@hcs/llm-core';
 
@@ -290,17 +291,6 @@ export class LlamaCppProvider implements LLMProvider {
     }
 
     getCapabilities(config?: LLMProviderConfig): LLMProviderCapabilities {
-        // llama.cpp tool support is per-GGUF (chat template). The static
-        // default is conservative (false); callers may override per profile
-        // via additionalSettings.supportsNativeToolCalls, and async callers
-        // can use probeNativeToolSupport() to auto-detect from the loaded
-        // chat_template.
-        const flag = config?.additionalSettings?.['supportsNativeToolCalls'];
-        const supportsNativeToolCalls = typeof flag === 'boolean' ? flag : false;
-        const parallelFlag = config?.additionalSettings?.['supportsParallelToolCalls'];
-        const supportsParallelToolCalls = typeof parallelFlag === 'boolean'
-            ? parallelFlag
-            : false; // Conservative default; the async probe upgrades this when chat_template_caps says yes.
         return {
             supportsContextCaching: true,
             supportsThinking: true,
@@ -308,8 +298,8 @@ export class LlamaCppProvider implements LLMProvider {
             isLocalProvider: true,
             supportsSpeedMetrics: true,
             cacheBakesContent: false,
-            supportsNativeToolCalls,
-            supportsParallelToolCalls
+            // Whether the loaded model's chat template takes tools is known only after a request: see `probe` and `probeNativeToolSupport`.
+            ...toolCallCapabilities(config, false)
         };
     }
 

@@ -21,6 +21,7 @@ import {
     LLMStreamChunk,
     LLMModelDefinition,
     LLMCacheInfo,
+    toolCallCapabilities,
     withoutThoughtSignatures
 } from '@hcs/llm-core';
 import { EmptyEnumRestorer, restoreEmptyEnumArgs, restoreEmptyEnums, rewriteEmptyEnums, rewriteToolParameters } from './empty-enum.js';
@@ -120,7 +121,6 @@ export class GeminiProvider implements LLMProvider {
     }
 
     getCapabilities(config?: LLMProviderConfig): LLMProviderCapabilities {
-        // All Gemini models support native function calling.
         return {
             supportsContextCaching: config ? this.hasExplicitCache(this.getModelId(config)) : true,
             supportsThinking: true,
@@ -128,8 +128,7 @@ export class GeminiProvider implements LLMProvider {
             isLocalProvider: false,
             supportsSpeedMetrics: false,
             cacheBakesContent: true,
-            supportsNativeToolCalls: true,
-            supportsParallelToolCalls: true
+            ...toolCallCapabilities(config, true)
         };
     }
 

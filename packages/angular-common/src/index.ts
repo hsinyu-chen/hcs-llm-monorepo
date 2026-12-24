@@ -75,6 +75,12 @@ export interface LLMTranslations {
         apiDefault: string;
         maxTokensIncludesThinking: string;
         maxTokensIncludesReasoning: string;
+        nativeToolCalls: string;
+        nativeToolCallsAuto: string;
+        nativeToolCallsYes: string;
+        nativeToolCallsNo: string;
+        /** Below the native tool calls choice. */
+        nativeToolCallsHint: string;
     }
 }
 
@@ -133,7 +139,12 @@ export const DEFAULT_LLM_TRANSLATIONS: LLMTranslations = {
         serverDefault: 'Server default',
         apiDefault: 'API default',
         maxTokensIncludesThinking: 'On llama-server this limit also counts thinking tokens.',
-        maxTokensIncludesReasoning: 'This limit also counts reasoning tokens.'
+        maxTokensIncludesReasoning: 'This limit also counts reasoning tokens.',
+        nativeToolCalls: 'Native Tool Calls:',
+        nativeToolCallsAuto: 'Auto',
+        nativeToolCallsYes: 'Yes',
+        nativeToolCallsNo: 'No',
+        nativeToolCallsHint: 'Auto means Yes, except on llama.cpp, where it depends on the loaded model. Choose No if the endpoint or the model handles tool calls badly.'
     }
 };
 
@@ -187,6 +198,11 @@ export const ZH_LLM_TRANSLATIONS: LLMTranslations = {
         serverDefault: '伺服器預設',
         apiDefault: 'API 預設',
         maxTokensIncludesThinking: '在 llama-server 上，這個上限也包含思考的 token。',
-        maxTokensIncludesReasoning: '這個上限也包含推理的 token。'
+        maxTokensIncludesReasoning: '這個上限也包含推理的 token。',
+        nativeToolCalls: '原生工具呼叫:',
+        nativeToolCallsAuto: '自動',
+        nativeToolCallsYes: '是',
+        nativeToolCallsNo: '否',
+        nativeToolCallsHint: '「自動」等於「是」，llama.cpp 則依載入的模型決定。端點或模型處理不好工具呼叫時選「否」。'
     }
 };

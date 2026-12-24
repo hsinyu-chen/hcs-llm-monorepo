@@ -164,7 +164,7 @@ describe('OpenAIResponsesProvider configuration and capabilities', () => {
         assert.equal(provider.isConfigured({ baseUrl: BASE_URL }), false);
     });
 
-    it('reports fixed capabilities whatever the profile says', () => {
+    it('reports native tool calls unless the profile turns them off', () => {
         const expected = {
             supportsContextCaching: false,
             supportsThinking: true,
@@ -176,7 +176,8 @@ describe('OpenAIResponsesProvider configuration and capabilities', () => {
         };
         const provider = new OpenAIResponsesProvider();
         assert.deepEqual(provider.getCapabilities(), expected);
-        assert.deepEqual(provider.getCapabilities({ additionalSettings: { supportsNativeToolCalls: false, enableCache: true } }), expected);
+        assert.deepEqual(provider.getCapabilities({ additionalSettings: { supportsNativeToolCalls: false, enableCache: true } }),
+            { ...expected, supportsNativeToolCalls: false, supportsParallelToolCalls: false });
     });
 
     it('names itself and its settings component', () => {

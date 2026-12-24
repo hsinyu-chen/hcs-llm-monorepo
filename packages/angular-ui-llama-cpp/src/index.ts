@@ -119,16 +119,6 @@ import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort 
         </div>
       }
 
-      <div class="advanced-divider">TOOL CALLING</div>
-      <div class="form-group">
-          <label for="llamaNativeToolCalls" title="Whether the loaded GGUF's chat template supports native function calling (Hermes / Llama 3.1+ / Qwen 2.5+ / Mistral). Auto runs a /props chat_template probe at runtime; Yes/No pin the answer.">Native Tool Calls:</label>
-          <select id="llamaNativeToolCalls" [ngModel]="nativeToolCallsValue()" (ngModelChange)="setNativeToolCalls($event)">
-              <option value="auto">Auto (probe chat_template)</option>
-              <option value="true">Yes — model supports tools</option>
-              <option value="false">No — fall back to JSON</option>
-          </select>
-      </div>
-
       <div class="advanced-divider">PROMPT CACHE (SLOT SAVE)</div>
       <div class="form-group-toggle">
           <label for="llamaEnableCacheSlot" title="On: each generation that uses the prompt cache saves the slot to disk afterward, except a read-only one that continues an existing snapshot, and the slot is restored before that cache is used again. Requires starting llama-server with --slot-save-path <dir>; each saved file is as large as the conversation's state. Off: nothing is saved or restored; after another request has used the slot, switching back relies on the server's own RAM prompt cache.">Persist Slot to Disk:</label>
@@ -159,20 +149,6 @@ export class LlamaConfigComponent {
     if (!this.config.settings.additionalSettings) {
       this.config.settings.additionalSettings = {};
     }
-  }
-
-  nativeToolCallsValue(): 'auto' | 'true' | 'false' {
-    const v = this.config.settings.additionalSettings?.['supportsNativeToolCalls'];
-    if (v === true) return 'true';
-    if (v === false) return 'false';
-    return 'auto';
-  }
-
-  setNativeToolCalls(value: 'auto' | 'true' | 'false'): void {
-    if (!this.config.settings.additionalSettings) this.config.settings.additionalSettings = {};
-    if (value === 'auto') delete this.config.settings.additionalSettings['supportsNativeToolCalls'];
-    else this.config.settings.additionalSettings['supportsNativeToolCalls'] = value === 'true';
-    this.configChanged.emit();
   }
 
   async refreshModel() {

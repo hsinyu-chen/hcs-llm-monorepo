@@ -56,6 +56,17 @@
                 }
             </div>
 
+            <div class="form-group tool-call-settings">
+                <label for="nativeToolCallsSelect">{{ i18n().settings.nativeToolCalls }}</label>
+                <select id="nativeToolCallsSelect" aria-describedby="nativeToolCallsHint" [ngModel]="nativeToolCalls()"
+                    (ngModelChange)="setNativeToolCalls($event)">
+                    <option value="auto">{{ i18n().settings.nativeToolCallsAuto }}</option>
+                    <option value="yes">{{ i18n().settings.nativeToolCallsYes }}</option>
+                    <option value="no">{{ i18n().settings.nativeToolCallsNo }}</option>
+                </select>
+                <small id="nativeToolCallsHint" class="field-hint">{{ i18n().settings.nativeToolCallsHint }}</small>
+            </div>
+
             @if (showRateLimits()) {
             <div class="rate-limit-settings">
                 <h4>{{ i18n().settings.rateLimitTitle }}</h4>

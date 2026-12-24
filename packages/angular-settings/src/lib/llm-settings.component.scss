@@ -116,6 +116,10 @@
     }
 }
 
+.field-hint, .portal-wrapper ::ng-deep .field-hint { display: block; margin-top: 4px; font-size: 0.7rem; color: #8b949e; }
+
+.tool-call-settings { margin-top: 20px; }
+
 .form-grid {
     display: grid;
     gap: 16px;
@@ -237,8 +241,6 @@
                 &:focus { border-color: #58a6ff !important; outline: none; }
             }
         }
-
-        .field-hint { display: block; margin-top: 4px; font-size: 0.7rem; color: #8b949e; }
 
         .advanced-divider {
             font-size: 0.75rem;

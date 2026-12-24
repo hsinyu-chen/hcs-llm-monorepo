@@ -14,6 +14,7 @@ import {
     parseToolArguments,
     prepareSchema,
     readSseJson,
+    toolCallCapabilities,
     toolResultPayload,
     withoutThoughtSignatures
 } from '@hcs/llm-core';
@@ -188,15 +189,14 @@ export class OpenAIResponsesProvider implements LLMProvider {
         return !!(config.apiKey && config.apiKey.trim());
     }
 
-    getCapabilities(): LLMProviderCapabilities {
+    getCapabilities(config?: LLMProviderConfig): LLMProviderCapabilities {
         return {
             supportsContextCaching: false,
             supportsThinking: true,
             supportsStructuredOutput: true,
             isLocalProvider: false,
             supportsSpeedMetrics: false,
-            supportsNativeToolCalls: true,
-            supportsParallelToolCalls: true
+            ...toolCallCapabilities(config, true)
         };
     }
 

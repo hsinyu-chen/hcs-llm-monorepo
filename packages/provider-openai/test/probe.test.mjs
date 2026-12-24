@@ -78,6 +78,13 @@ describe('OpenAIProvider probe', () => {
         });
     });
 
+    it('reports a key that no header can carry as unauthorized and sends nothing', async () => {
+        const result = await probe({ apiKey: 'test\nkey' });
+        assert.equal(result.reason, 'unauthorized');
+        assert.doesNotMatch(result.message, /test|\n/);
+        assert.deepEqual(requests, []);
+    });
+
     it('reports http with the status and the start of the body for other errors', async () => {
         respond = () => new Response('404 page not found', { status: 404 });
         assert.deepEqual(await probe(), { ok: false, reason: 'http', status: 404, message: '404 page not found' });

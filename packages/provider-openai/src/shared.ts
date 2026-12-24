@@ -27,7 +27,7 @@ export function profileRates(config: LLMProviderConfig): LLMPricingRates {
 /** Lists `{baseUrl}/models` as given; the caller decides whether to retry with `/v1` appended. */
 export async function probeModels(baseUrl: string, apiKey: string, signal?: AbortSignal): Promise<LLMProbeResult> {
     const res = await probeJson(`${baseUrl}/models`, { headers: authHeaders(apiKey) }, signal);
-    if (!res.ok) return res;
+    if (!res.ok) return res.failure;
 
     const data = res.json && typeof res.json === 'object' ? (res.json as { data?: unknown }).data : undefined;
     if (!Array.isArray(data)) return { ok: false, reason: 'not-this-server', message: res.snippet };

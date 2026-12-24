@@ -35,7 +35,7 @@ async function generate(config, signal) {
 
 // The tests share the one load of this process, so their order matters.
 describe('GeminiProvider SDK loading', { timeout: 10_000 }, () => {
-    it('loads nothing for calls that send no request', async () => {
+    it('loads nothing for calls that do without the SDK', async () => {
         const provider = new GeminiProvider();
         assert.ok((await provider.getAvailableModels(CONFIG)).length > 0);
         assert.equal(provider.getCapabilities(CONFIG).supportsThinking, true);
@@ -44,6 +44,7 @@ describe('GeminiProvider SDK loading', { timeout: 10_000 }, () => {
         await assert.rejects(generate({}), /API key is required/);
         const cancelled = AbortSignal.abort();
         await assert.rejects(generate(CONFIG, cancelled), reason => reason === cancelled.reason);
+        await provider.probe(CONFIG);
         assert.equal(sdkLoad.sdkFiles(), 0);
     });
 

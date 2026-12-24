@@ -1,5 +1,6 @@
 // The one module that imports values from @google/genai. Only a dynamic import may load it, so the SDK stays out of a consumer's start-up bundle.
 import { GoogleGenAI, HarmBlockThreshold, HarmCategory, ThinkingLevel } from '@google/genai';
+import { API_VERSION } from './api-version.js';
 
 export const SDK_THINKING_LEVELS = {
     minimal: ThinkingLevel.MINIMAL,
@@ -18,6 +19,5 @@ export const SAFETY_SETTINGS = [
 ];
 
 export function createClient(apiKey: string): GoogleGenAI {
-    // The SDK defaults to v1, which serves no context caching.
-    return new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1beta' } });
+    return new GoogleGenAI({ apiKey, httpOptions: { apiVersion: API_VERSION } });
 }

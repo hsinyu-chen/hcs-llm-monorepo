@@ -13,6 +13,7 @@ import {
     LLMProvider,
     LLMProviderCapabilities,
     LLMProviderConfig,
+    LLMProbeResult,
     LLMContent,
     LLMPart,
     LLMFunctionDeclaration,
@@ -23,6 +24,7 @@ import {
     withoutThoughtSignatures
 } from '@hcs/llm-core';
 import { EmptyEnumRestorer, restoreEmptyEnumArgs, restoreEmptyEnums, rewriteEmptyEnums, rewriteToolParameters } from './empty-enum.js';
+import { probeModels } from './probe.js';
 
 const GEMINI_4_HYDROGEN_ID = 'gemini-4-hydrogen';
 const GEMINI_3_FLASH_PREVIEW_ID = 'gemini-3-flash-preview';
@@ -351,6 +353,11 @@ export class GeminiProvider implements LLMProvider {
 
     isConfigured(config: LLMProviderConfig): boolean {
         return !!(config.apiKey && config.apiKey.trim());
+    }
+
+    /** Whether the key exists, and which models it can use. The answer says nothing of the project's tier or billing, so a generation can still be refused. */
+    async probe(config: LLMProviderConfig, opts: { signal?: AbortSignal } = {}): Promise<LLMProbeResult> {
+        return probeModels(config.apiKey, this.listModels(config.modelId).map(m => m.id), opts.signal);
     }
 
     async *generateContentStream(

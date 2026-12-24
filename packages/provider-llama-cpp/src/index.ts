@@ -335,7 +335,7 @@ export class LlamaCppProvider implements LLMProvider {
     async probe(config: LLMProviderConfig, opts: { signal?: AbortSignal } = {}): Promise<LLMProbeResult> {
         const c = extractConfig(config);
         const res = await probeJson(`${c.baseUrl}/props`, {}, opts.signal);
-        if (!res.ok) return res;
+        if (!res.ok) return res.failure;
 
         const props = parseProps(res.json);
         if (!props.hasGenerationSettings) return { ok: false, reason: 'not-this-server', message: res.snippet };

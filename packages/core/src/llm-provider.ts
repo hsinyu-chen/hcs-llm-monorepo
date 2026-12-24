@@ -190,7 +190,8 @@ export type LLMProbeResult =
         ok: true;
         /** The first entry is the model the server has loaded or uses by default; llama.cpp always returns one
          *  entry, while an OpenAI-compatible server with nothing loaded returns an empty list;
-         *  entries without a string id are skipped there. */
+         *  entries without a string id are skipped there. Gemini returns the models that generate content,
+         *  those of `getAvailableModels` first and in its order. */
         models: { id: string; contextSize?: number }[];
         /** The server's default sampling values; present only when the server reports them. */
         sampling?: LLMProbeSampling;
@@ -200,7 +201,7 @@ export type LLMProbeResult =
     | {
         ok: false;
         reason: 'unreachable' | 'unauthorized' | 'http' | 'not-this-server';
-        /** HTTP status for 'http' and 'unauthorized'. */
+        /** HTTP status for 'http' and 'unauthorized'; absent for a key that no request can carry. */
         status?: number;
         /** Raw error text for display as plain text. */
         message?: string;

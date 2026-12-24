@@ -26,6 +26,7 @@ Changes after `8171382` (merge of #10) that a consumer can notice. A breaking ch
 - **`LLMTranslations.settings` has two more required keys**, `apiDefault` and `maxTokensIncludesReasoning`. A translation object built by spreading `DEFAULT_LLM_TRANSLATIONS` picks them up; one written out in full needs them added.
 - **`LLMSettingsComponent.providers` is gone.** The settings component exposes `providerOptions`, a computed list of the registered providers; code that read `providers` reads `providerOptions`.
 - **`countTokens` rejects when it cannot count.** `GeminiProvider.countTokens` answered 0 for a missing API key, a failed request and an answer without a count; it rejects now, as the llama.cpp provider does. Catch the rejection; a 0 is a real count, and no longer has to be treated as a failure. A class that implements `LLMProvider` should do the same.
+- **`probeJson` keeps the result of a failed exchange in `failure`.** The helper of `@hcs/llm-core` for writing a `probe` returned the failure itself; it returns `{ ok: false, failure, json }` now, where `json` is the parsed body, if it is JSON. Code that did `if (!res.ok) return res;` returns `res.failure`.
 
 ### Behavior changes
 
@@ -39,12 +40,14 @@ Gemini
 - Thought signatures written by another provider are dropped from the request; a returned `functionCall` carries its `id`.
 - The Gemini settings component hides the cache switch for models without an explicit cache and has no penalty fields.
 - `@google/genai` is loaded by the first request, not with the provider, so a bundler that splits dynamic imports puts it (about 450 kB minified) in a chunk of its own outside the start-up bundle. Aborting a generation during that load rejects at once. If the load fails, generation and `countTokens` reject with the browser's import error and the cache methods answer as for any other failure; some browsers do not fetch the chunk again until the page is reloaded.
+- `GeminiProvider.probe` tells whether the API key exists and which models generate content with it, in one request for the model list that generates nothing. The API does not check the project's tier or billing for this request, so a generation can still be refused. A key created moments ago can be reported as `unauthorized` for about a minute. A wrapper that offers `probe` only when the wrapped provider has it now offers it for Gemini too.
 
 OpenAI
 
 - **New provider: `OpenAIResponsesProvider`** (`providerName: 'openai-responses'`, settings component `OpenAIResponsesConfigComponent` under `settingsComponentId` `'openai-responses-settings'`), on the OpenAI Responses API. It needs an API key and keeps reasoning across tool calls. Use it for models on api.openai.com from GPT-5.4 onward, which cannot combine tools and reasoning on Chat Completions. Register it the same way as the other providers.
 - The existing `'openai'` provider is shown as `OpenAI-compatible (Chat Completions)`. Its presets are `gpt-4o` and `gpt-4o-mini`; `DEFAULT_OPENAI_MODEL_ID` and `OPENAI_MODEL_PRESETS` are exported. A config that stores a removed preset is shown as a `Custom:` entry with the prices it holds.
 - The settings dropdown lists only registered providers, plus a disabled entry for a stored provider that is not registered.
+- `probe` reports a key with a character that no request can carry as `unauthorized`, without a `status` and without sending anything, instead of as `unreachable` with an error text that could contain the key.
 
 Tool calls
 

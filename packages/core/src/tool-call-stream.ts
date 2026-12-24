@@ -16,6 +16,19 @@ export interface ToolCallPiece {
     function?: { name?: string; arguments?: string };
 }
 
+/** The fields of a Chat Completions stream chunk that the providers read. */
+export interface ChatCompletionChunk {
+    choices?: {
+        delta?: { content?: string | null; reasoning_content?: string | null; tool_calls?: ToolCallPiece[] } | null;
+        finish_reason?: string | null;
+    }[];
+    usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        prompt_tokens_details?: { cached_tokens?: number } | null;
+    } | null;
+}
+
 /**
  * Adds one piece to its call in `calls` (keyed by the server's index) and returns the delta to stream for it.
  * Nothing is returned until the name is known; the first delta then carries every argument piece received so far.

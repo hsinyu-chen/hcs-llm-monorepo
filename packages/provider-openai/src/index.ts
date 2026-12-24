@@ -9,12 +9,13 @@ import {
     LLMModelDefinition,
     LLMPricingRates,
     LLMProbeResult,
+    ChatCompletionChunk,
     StreamedToolCall,
     addToolCallPiece,
     pairToolCallIds,
     parseToolArguments,
     prepareSchema,
-    readSseData,
+    readSseJson,
     toolResultPayload
 } from '@hcs/llm-core';
 import {
@@ -242,80 +243,72 @@ export class OpenAIProvider implements LLMProvider {
             } : {})
         };
 
-        try {
-            const response = await fetch(`${baseUrl}/chat/completions`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    ...authHeaders(c.apiKey)
-                },
-                body: JSON.stringify(requestBody),
-                signal: config.signal
-            });
+        const response = await fetch(`${baseUrl}/chat/completions`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...authHeaders(c.apiKey)
+            },
+            body: JSON.stringify(requestBody),
+            signal: config.signal
+        });
 
-            if (!response.ok) {
-                const errorText = await response.text();
-                throw new Error(`OpenAI API error (${response.status}): ${errorText}`);
+        if (!response.ok) {
+            const errorText = await response.text();
+            throw new Error(`OpenAI API error (${response.status}): ${errorText}`);
+        }
+
+        if (!response.body) throw new Error('No response body from server.');
+
+        const toolCallAcc: Record<number, StreamedToolCall> = {};
+        let finished = false;
+
+        for await (const data of readSseJson<ChatCompletionChunk>(response.body)) {
+            const delta = data.choices?.[0]?.delta;
+            const finishReason = data.choices?.[0]?.finish_reason;
+
+            if (delta?.content) {
+                yield { text: delta.content };
             }
 
-            if (!response.body) throw new Error('No response body from server.');
-
-            const toolCallAcc: Record<number, StreamedToolCall> = {};
-            let finished = false;
-
-            for await (const payload of readSseData(response.body)) {
-                try {
-                    const data = JSON.parse(payload);
-                    const delta = data.choices?.[0]?.delta;
-                    const finishReason = data.choices?.[0]?.finish_reason;
-
-                    if (delta?.content) {
-                        yield { text: delta.content };
-                    }
-
-                    if (delta?.reasoning_content) {
-                        yield { text: delta.reasoning_content, thought: true };
-                    }
-
-                    if (Array.isArray(delta?.tool_calls)) {
-                        for (const tc of delta.tool_calls) {
-                            const functionCallDelta = addToolCallPiece(toolCallAcc, tc);
-                            if (functionCallDelta) yield { functionCallDelta };
-                        }
-                    }
-
-                    if (finishReason === 'tool_calls' || (finishReason && Object.keys(toolCallAcc).length > 0)) {
-                        for (const acc of Object.values(toolCallAcc)) {
-                            yield { functionCall: this.finalizeToolCall(acc) };
-                        }
-                        for (const k of Object.keys(toolCallAcc)) delete toolCallAcc[k as unknown as number];
-                    }
-
-                    if (finishReason && !finished) {
-                        finished = true;
-                        yield { finishReason };
-                    }
-
-                    if (data.usage) {
-                        const usage = data.usage;
-                        yield {
-                            usageMetadata: {
-                                prompt: usage.prompt_tokens || 0,
-                                candidates: usage.completion_tokens || 0,
-                                cached: usage.prompt_tokens_details?.cached_tokens || 0
-                            }
-                        };
-                    }
-                } catch {}
+            if (delta?.reasoning_content) {
+                yield { text: delta.reasoning_content, thought: true };
             }
 
-            // Flush any remaining tool_calls if the stream ended without a finish_reason event.
-            for (const acc of Object.values(toolCallAcc)) {
-                yield { functionCall: this.finalizeToolCall(acc) };
+            if (Array.isArray(delta?.tool_calls)) {
+                for (const tc of delta.tool_calls) {
+                    const functionCallDelta = addToolCallPiece(toolCallAcc, tc);
+                    if (functionCallDelta) yield { functionCallDelta };
+                }
             }
-        } catch (error) {
-            console.error('OpenAI generation failed:', error);
-            throw error;
+
+            if (finishReason === 'tool_calls' || (finishReason && Object.keys(toolCallAcc).length > 0)) {
+                for (const acc of Object.values(toolCallAcc)) {
+                    yield { functionCall: this.finalizeToolCall(acc) };
+                }
+                for (const k of Object.keys(toolCallAcc)) delete toolCallAcc[k as unknown as number];
+            }
+
+            if (finishReason && !finished) {
+                finished = true;
+                yield { finishReason };
+            }
+
+            if (data.usage) {
+                const usage = data.usage;
+                yield {
+                    usageMetadata: {
+                        prompt: usage.prompt_tokens || 0,
+                        candidates: usage.completion_tokens || 0,
+                        cached: usage.prompt_tokens_details?.cached_tokens || 0
+                    }
+                };
+            }
+        }
+
+        // Flush any remaining tool_calls if the stream ended without a finish_reason event.
+        for (const acc of Object.values(toolCallAcc)) {
+            yield { functionCall: this.finalizeToolCall(acc) };
         }
     }
 

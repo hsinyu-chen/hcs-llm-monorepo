@@ -228,6 +228,19 @@ describe('LlamaCppProvider slot snapshots', () => {
         assert.deepEqual(takeCalls(), RESTORE_GENERATE_SAVE);
     });
 
+    it('saves nothing when the server reports an error inside the stream, and restores before the next generation', async () => {
+        const url = 'http://stream-error.test';
+        await generate(url, { name: 'A' });
+        takeCalls();
+        respondChat = () => new Response(SSE_EVENTS[0] + 'data: {"error":{"code":500,"message":"Compute error."}}\n\n');
+        await assert.rejects(generate(url, { name: 'A' }), { message: 'The server stopped the reply with an error (500): Compute error.' });
+        assert.deepEqual(takeCalls(), ['generate']);
+
+        respondChat = signal => sseResponse(signal);
+        await generate(url, { name: 'A' });
+        assert.deepEqual(takeCalls(), RESTORE_GENERATE_SAVE);
+    });
+
     it('saves nothing when the generation answers an error status, and restores before the next generation', async () => {
         const url = 'http://chat-error.test';
         await generate(url, { name: 'A' });
@@ -340,6 +353,19 @@ describe('LlamaCppProvider slot snapshots', () => {
         ac.abort();
         await assert.rejects(pending, { name: 'AbortError' });
         assert.deepEqual(takeCalls(), ['restore A']);
+        assert.deepEqual(warnings, []);
+    });
+
+    it('abandons a pending save without a warning when the caller aborts', { timeout: 5_000 }, async (t) => {
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        respondSlot = action => action === 'save' ? new Promise(() => {}) : Response.json({});
+        const ac = new AbortController();
+        const pending = generate('http://abort-save.test', { name: 'A', signal: ac.signal });
+        await waitFor(() => calls.includes('save A'));
+        ac.abort();
+        await pending;
+        assert.deepEqual(takeCalls(), RESTORE_GENERATE_SAVE);
+        assert.deepEqual(warnings, []);
     });
 
     it('abandons the restore at once for a signal that is already aborted', { timeout: 5_000 }, async (t) => {

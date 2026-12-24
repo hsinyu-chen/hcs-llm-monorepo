@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readSseData } from '../dist/index.js';
+import { readSseData, readSseJson } from '../dist/index.js';
 
 const encoder = new TextEncoder();
 
@@ -13,9 +13,9 @@ function streamOf(...pieces) {
     });
 }
 
-async function collect(body) {
+async function collect(body, read = readSseData) {
     const out = [];
-    for await (const payload of readSseData(body)) out.push(payload);
+    for await (const payload of read(body)) out.push(payload);
     return out;
 }
 
@@ -50,5 +50,37 @@ describe('readSseData', () => {
         const body = streamOf('data: 1\n\ndata: 2\n\n');
         for await (const _ of readSseData(body)) break;
         assert.equal(body.locked, false);
+    });
+});
+
+describe('readSseJson', () => {
+    const data = (...payloads) => streamOf(...payloads.map(p => `data: ${typeof p === 'string' ? p : JSON.stringify(p)}\n\n`));
+
+    it('yields the object of each data line and skips what is not one', async () => {
+        const body = data({ a: 1 }, '{not json', 'null', '7', '"text"', { b: 2 }, '[DONE]');
+        assert.deepEqual(await collect(body, readSseJson), [{ a: 1 }, { b: 2 }]);
+    });
+
+    it('yields what came before an error, then throws the server\'s message with its code in parentheses', async () => {
+        const body = data({ a: 1 }, { error: { code: 500, message: 'Compute error.', type: 'server_error' } }, { b: 2 });
+        const seen = [];
+        await assert.rejects(async () => { for await (const event of readSseJson(body)) seen.push(event); },
+            { message: 'The server stopped the reply with an error (500): Compute error.' });
+        assert.deepEqual(seen, [{ a: 1 }]);
+        assert.equal(body.locked, false);
+    });
+
+    for (const [name, error, text] of [
+        ['an error without a code', { code: null, message: 'Boom.' }, ': Boom.'],
+        ['an error that is only a text', 'Boom.', ': Boom.'],
+        ['an error without a message', { type: 'overloaded' }, ': {"type":"overloaded"}']
+    ]) {
+        it(`throws ${name}`, async () => {
+            await assert.rejects(collect(data({ error }), readSseJson), { message: `The server stopped the reply with an error${text}` });
+        });
+    }
+
+    it('takes an empty error field for no error', async () => {
+        assert.deepEqual(await collect(data({ error: null }, { error: '' }), readSseJson), [{ error: null }, { error: '' }]);
     });
 });

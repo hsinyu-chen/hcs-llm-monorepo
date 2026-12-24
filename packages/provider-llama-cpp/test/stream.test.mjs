@@ -25,11 +25,14 @@ afterEach(() => {
     LlamaCppProvider.invalidatePropsCache();
 });
 
-async function generate(streamed, contents = USER_HELLO) {
+function start(contents = USER_HELLO, genConfig = {}) {
+    return new LlamaCppProvider().generateContentStream({ baseUrl: 'http://llama.test', modelId: 'test-model' }, contents, '', genConfig);
+}
+
+async function generate(streamed, contents) {
     events = streamed;
     const chunks = [];
-    const config = { baseUrl: 'http://llama.test', modelId: 'test-model' };
-    for await (const chunk of new LlamaCppProvider().generateContentStream(config, contents, '', {})) chunks.push(chunk);
+    for await (const chunk of start(contents)) chunks.push(chunk);
     return chunks;
 }
 
@@ -37,6 +40,8 @@ const choice = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, 
 const toolCalls = (...tool_calls) => choice({ tool_calls });
 const finish = reason => choice({}, reason);
 const delta = (index, name, argumentsDelta) => ({ functionCallDelta: { index, name, argumentsDelta } });
+const SERVER_ERROR = { error: { code: 500, message: 'Compute error.', type: 'server_error' } };
+const SERVER_ERROR_THROWN = { message: 'The server stopped the reply with an error (500): Compute error.' };
 
 describe('LlamaCppProvider stream', () => {
     it('streams the pieces of one call, then the whole call and the finish reason', async () => {
@@ -107,6 +112,20 @@ describe('LlamaCppProvider stream', () => {
     it('still sends the whole call, without a finish reason, when the stream ends without one', async () => {
         const chunks = await generate([toolCalls({ index: 0, id: 'a', function: { name: 'look', arguments: '{}' } })]);
         assert.deepEqual(chunks, [delta(0, 'look', '{}'), { functionCall: { id: 'a', name: 'look', args: {} } }]);
+    });
+
+    it('throws an error sent inside the stream after passing on the text before it', async () => {
+        const seen = [];
+        events = [choice({ content: 'Once' }), SERVER_ERROR];
+        await assert.rejects(async () => { for await (const chunk of start()) seen.push(chunk); }, SERVER_ERROR_THROWN);
+        assert.deepEqual(seen, [{ text: 'Once' }]);
+    });
+
+    it('does not send a half-written call as a whole one when an error follows it', async () => {
+        const seen = [];
+        events = [toolCalls({ index: 0, id: 'a', function: { name: 'look', arguments: '{"at"' } }), SERVER_ERROR];
+        await assert.rejects(async () => { for await (const chunk of start()) seen.push(chunk); }, SERVER_ERROR_THROWN);
+        assert.deepEqual(seen, [delta(0, 'look', '{"at"')]);
     });
 });
 

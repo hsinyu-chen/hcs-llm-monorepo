@@ -156,6 +156,16 @@ describe('OpenAIResponsesProvider stream', () => {
         await assert.rejects(generate(), err => err.message.includes('rate_limit_exceeded') && err.message.includes('Slow down.'));
     });
 
+    for (const [name, event] of [
+        ['an error without an event type', { error: { code: 500, message: 'Compute error.' } }],
+        ['an error event that nests its error', { type: 'error', error: { code: 500, message: 'Compute error.' } }]
+    ]) {
+        it(`throws ${name}`, async () => {
+            respondWith(sse(textDelta('A'), event));
+            await assert.rejects(generate(), { message: 'The server stopped the reply with an error (500): Compute error.' });
+        });
+    }
+
     it('throws the status and body of an HTTP error', async () => {
         respondWith(() => new Response('{"error":{"code":"invalid_encrypted_content"}}', { status: 400 }));
         await assert.rejects(generate(), { message: 'OpenAI API error (400): {"error":{"code":"invalid_encrypted_content"}}' });

@@ -53,7 +53,7 @@ Tool calls
 
 - The two OpenAI providers and the llama.cpp provider pair tool calls and results that carry no id by position, so such histories no longer lose the pairing. A result without an id takes the next call of the preceding model turn that no result has claimed by id.
 - The OpenAI-compatible provider reads a final stream line that has no trailing newline, as the llama.cpp provider already did.
-- `@hcs/llm-core` exports the helpers the providers share: `readSseData`, `prepareSchema`, `pairToolCallIds`, `addToolCallPiece`, `parseToolArguments`, `toolResultPayload` and `withoutThoughtSignatures`.
+- `@hcs/llm-core` exports the helpers the providers share: `readSseData`, `readSseJson`, `prepareSchema`, `pairToolCallIds`, `addToolCallPiece`, `parseToolArguments`, `toolResultPayload` and `withoutThoughtSignatures`.
 - `LLMStreamChunk.functionCallDelta` (optional, `{ index, name, argumentsDelta }`) streams the argument JSON of a tool call while the model writes it, from the two OpenAI providers and the llama.cpp provider. It is for progress display and monitoring: a piece can be incomplete JSON, or empty when only the name has arrived. `index` is the 0-based position of the call in the response. The complete `functionCall` chunk still follows and is the only thing to execute. The Gemini API delivers whole calls, so the Gemini provider never emits it.
 - A model turn with neither text nor tool calls, such as a thinking-only turn, is left out of the request by the OpenAI-compatible and llama.cpp providers instead of being sent as an empty assistant message.
 
@@ -61,6 +61,8 @@ Stream chunks
 
 - The OpenAI-compatible and llama.cpp providers emit `finishReason`, as the Gemini and Responses providers do. It is the server's raw value (`stop`, `length`, `tool_calls`, …), not normalized across providers, and comes once per response in a chunk of its own, after the complete `functionCall` chunks. Read the stream to its end all the same: usage can follow, and the llama.cpp provider saves its slot snapshot after the last chunk.
 - A chunk can carry only `functionCallDelta` or only `finishReason`. A consumer that ignores chunks without the fields it reads needs no change.
+- An error that an OpenAI-style server reports inside a stream that has already begun (`data: {"error": …}`) makes the generator of the two OpenAI providers and the llama.cpp provider throw, with the server's code and message, after the chunks that came before it. The error used to be ignored, so the reply just ended early, or empty. Tool calls that were not finished are not sent, and the llama.cpp provider saves no slot snapshot. llama-server builds from before llama.cpp #16109 (September 2025) send the error in another form, which is still ignored.
+- The OpenAI-compatible provider no longer logs a failed or aborted generation; it wrote `OpenAI generation failed` to the console for both. The error reaches the caller as before. The llama.cpp provider no longer warns about a slot restore or save that the caller's own abort cut off.
 
 llama.cpp
 

@@ -26,3 +26,35 @@ export async function* readSseData(body: ReadableStream<Uint8Array>): AsyncGener
         reader.releaseLock();
     }
 }
+
+/** What an OpenAI-style server puts into `error`; some send only the text. */
+type StreamError = string | { code?: number | string | null; message?: string };
+
+/**
+ * Yields the JSON object of every data line of a server-sent event stream; a payload that is not one is skipped.
+ * Throws at a payload with an `error`, the way an OpenAI-style server reports a failure once the stream has begun:
+ * the message holds the server's text, and its code in parentheses when it gave one.
+ */
+export async function* readSseJson<T extends object>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {
+    for await (const payload of readSseData(body)) {
+        const data = parseObject<T>(payload);
+        if (!data) continue;
+        const { error }: { error?: StreamError | null } = data;
+        if (error) throw new Error(streamErrorMessage(error));
+        yield data;
+    }
+}
+
+function parseObject<T extends object>(text: string): T | undefined {
+    try {
+        const value = JSON.parse(text);
+        return typeof value === 'object' && value !== null ? value : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+function streamErrorMessage(error: StreamError): string {
+    const { code, message } = typeof error === 'string' ? { code: undefined, message: error } : error;
+    return `The server stopped the reply with an error${code ? ` (${code})` : ''}: ${message || JSON.stringify(error)}`;
+}

@@ -13,7 +13,7 @@ import {
     pairToolCallIds,
     parseToolArguments,
     prepareSchema,
-    readSseData,
+    readSseJson,
     toolResultPayload,
     withoutThoughtSignatures
 } from '@hcs/llm-core';
@@ -134,7 +134,34 @@ function ownEncryptedContent(signature: string | undefined): string | undefined 
     return signature?.startsWith(SIGNATURE_PREFIX) ? signature.slice(SIGNATURE_PREFIX.length) : undefined;
 }
 
-function usageOf(usage: any): LLMUsageMetadata {
+interface ResponsesUsage {
+    input_tokens?: number;
+    output_tokens?: number;
+    input_tokens_details?: { cached_tokens?: number };
+}
+
+/** The events of a Responses stream that the provider reads, with the fields it reads of them. */
+type ResponsesEvent =
+    | { type: 'response.output_text.delta' | 'response.reasoning_summary_text.delta' | 'response.refusal.delta'; delta: string }
+    | { type: 'response.function_call_arguments.delta'; output_index: number; delta: string }
+    | {
+        type: 'response.output_item.added' | 'response.output_item.done';
+        output_index: number;
+        item?:
+            | { type: 'function_call'; call_id: string; name: string; arguments?: string }
+            | { type: 'reasoning'; encrypted_content?: string | null };
+    }
+    | {
+        type: 'response.completed' | 'response.incomplete' | 'response.failed';
+        response?: {
+            usage?: ResponsesUsage | null;
+            incomplete_details?: { reason?: string } | null;
+            error?: { code?: string; message?: string } | null;
+        };
+    }
+    | { type: 'error'; code?: string | null; message?: string };
+
+function usageOf(usage: ResponsesUsage | null | undefined): LLMUsageMetadata {
     return {
         prompt: usage?.input_tokens || 0,
         candidates: usage?.output_tokens || 0,
@@ -347,11 +374,8 @@ export class OpenAIResponsesProvider implements LLMProvider {
         let refusal = '';
         let finish: LLMStreamChunk | undefined;
 
-        for await (const payload of readSseData(response.body)) {
+        for await (const event of readSseJson<ResponsesEvent>(response.body)) {
             config.signal?.throwIfAborted();
-
-            let event: any;
-            try { event = JSON.parse(payload); } catch { continue; }
 
             switch (event.type) {
                 case 'response.output_text.delta':
@@ -383,7 +407,7 @@ export class OpenAIResponsesProvider implements LLMProvider {
                         if (signature !== undefined) yield signatureOnly();
                         signature = SIGNATURE_PREFIX + item.encrypted_content;
                     } else if (item?.type === 'function_call') {
-                        yield signed({ functionCall: { id: item.call_id, name: item.name, args: parseToolArguments(item.arguments) } });
+                        yield signed({ functionCall: { id: item.call_id, name: item.name, args: parseToolArguments(item.arguments ?? '') } });
                     }
                     break;
                 }

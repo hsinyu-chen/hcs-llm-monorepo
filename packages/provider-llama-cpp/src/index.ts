@@ -12,13 +12,14 @@ import {
     LLMCacheInfo,
     LLMProbeResult,
     LLMProbeSampling,
+    ChatCompletionChunk,
     StreamedToolCall,
     addToolCallPiece,
     pairToolCallIds,
     parseToolArguments,
     prepareSchema,
     probeJson,
-    readSseData,
+    readSseJson,
     toolResultPayload
 } from '@hcs/llm-core';
 
@@ -37,6 +38,18 @@ interface PropsShape {
     hasGenerationSettings: boolean;
     /** `total_slots`; null when the server reports none. */
     totalSlots: number | null;
+}
+
+/** A stream chunk with the fields llama-server adds. */
+interface LlamaChatChunk extends ChatCompletionChunk {
+    timings?: {
+        cache_n?: number;
+        prompt_n?: number;
+        prompt_per_second?: number;
+        predicted_n?: number;
+        predicted_per_second?: number;
+    };
+    prompt_progress?: { total: number; cache: number; processed: number; time_ms: number };
 }
 
 type LlamaConfig = ReturnType<typeof extractConfig>;
@@ -550,54 +563,51 @@ export class LlamaCppProvider implements LLMProvider {
         const toolCallAcc: Record<number, StreamedToolCall> = {};
         let finished = false;
 
-        for await (const payload of readSseData(response.body)) {
-            try {
-                const data = JSON.parse(payload);
-                const delta = data.choices?.[0]?.delta;
-                const finishReason = data.choices?.[0]?.finish_reason;
-                if (delta?.content) yield { text: delta.content };
-                if (delta?.reasoning_content) yield { text: delta.reasoning_content, thought: true };
+        for await (const data of readSseJson<LlamaChatChunk>(response.body)) {
+            const delta = data.choices?.[0]?.delta;
+            const finishReason = data.choices?.[0]?.finish_reason;
+            if (delta?.content) yield { text: delta.content };
+            if (delta?.reasoning_content) yield { text: delta.reasoning_content, thought: true };
 
-                if (Array.isArray(delta?.tool_calls)) {
-                    for (const tc of delta.tool_calls) {
-                        const functionCallDelta = addToolCallPiece(toolCallAcc, tc);
-                        if (functionCallDelta) yield { functionCallDelta };
+            if (Array.isArray(delta?.tool_calls)) {
+                for (const tc of delta.tool_calls) {
+                    const functionCallDelta = addToolCallPiece(toolCallAcc, tc);
+                    if (functionCallDelta) yield { functionCallDelta };
+                }
+            }
+
+            if (finishReason === 'tool_calls' || (finishReason && Object.keys(toolCallAcc).length > 0)) {
+                for (const acc of Object.values(toolCallAcc)) {
+                    yield { functionCall: this.finalizeToolCall(acc) };
+                }
+                for (const k of Object.keys(toolCallAcc)) delete toolCallAcc[k as unknown as number];
+            }
+
+            if (finishReason && !finished) {
+                finished = true;
+                yield { finishReason };
+            }
+
+            if (data.usage || data.timings || data.prompt_progress) {
+                const usage = data.usage;
+                const timings = data.timings;
+                const progress = data.prompt_progress;
+                yield {
+                    usageMetadata: {
+                        prompt: (timings?.prompt_n !== undefined
+                            ? (timings.prompt_n + (timings.cache_n || 0))
+                            : (usage?.prompt_tokens ?? progress?.total)) || 0,
+                        candidates: (timings?.predicted_n ?? usage?.completion_tokens) || 0,
+                        cached: (timings?.cache_n ?? usage?.prompt_tokens_details?.cached_tokens ?? progress?.cache) || 0,
+                        promptSpeed: timings?.prompt_per_second ?? (progress?.time_ms ? (progress.processed / (progress.time_ms / 1000)) : undefined),
+                        completionSpeed: timings?.predicted_per_second,
+                        promptProgress: progress && progress.total > 0 ? (progress.processed / progress.total) : undefined,
+                        promptTotal: progress?.total,
+                        promptProcessed: progress?.processed,
+                        promptCache: progress?.cache
                     }
-                }
-
-                if (finishReason === 'tool_calls' || (finishReason && Object.keys(toolCallAcc).length > 0)) {
-                    for (const acc of Object.values(toolCallAcc)) {
-                        yield { functionCall: this.finalizeToolCall(acc) };
-                    }
-                    for (const k of Object.keys(toolCallAcc)) delete toolCallAcc[k as unknown as number];
-                }
-
-                if (finishReason && !finished) {
-                    finished = true;
-                    yield { finishReason };
-                }
-
-                if (data.usage || data.timings || data.prompt_progress) {
-                    const usage = data.usage;
-                    const timings = data.timings;
-                    const progress = data.prompt_progress;
-                    yield {
-                        usageMetadata: {
-                            prompt: (timings?.prompt_n !== undefined
-                                ? (timings.prompt_n + (timings.cache_n || 0))
-                                : (usage?.prompt_tokens ?? progress?.total)) || 0,
-                            candidates: (timings?.predicted_n ?? usage?.completion_tokens) || 0,
-                            cached: (timings?.cache_n ?? usage?.prompt_tokens_details?.cached_tokens ?? progress?.cache) || 0,
-                            promptSpeed: timings?.prompt_per_second ?? (progress?.time_ms ? (progress.processed / (progress.time_ms / 1000)) : undefined),
-                            completionSpeed: timings?.predicted_per_second,
-                            promptProgress: progress && progress.total > 0 ? (progress.processed / progress.total) : undefined,
-                            promptTotal: progress?.total,
-                            promptProcessed: progress?.processed,
-                            promptCache: progress?.cache
-                        }
-                    };
-                }
-            } catch {}
+                };
+            }
         }
 
         // Flush any remaining tool_calls if the stream ended without a finish_reason event.
@@ -710,8 +720,8 @@ export class LlamaCppProvider implements LLMProvider {
         await this.slotSnapshot('save', baseUrl, name, config.signal);
     }
 
-    /** POSTs a slot 0 restore or save. Never throws: a failure, timeout or abort warns and reports
-     *  'failed', and a 501 marks the server as having no snapshots. */
+    /** POSTs a slot 0 restore or save. Never throws: a failure or timeout warns and reports 'failed',
+     *  the caller's abort only reports it, and a 501 marks the server as having no snapshots. */
     private async slotSnapshot(
         action: 'save' | 'restore',
         baseUrl: string,
@@ -739,7 +749,7 @@ export class LlamaCppProvider implements LLMProvider {
             console.warn(`[LlamaCpp] Slot ${action} of ${filename} failed (${res.status})${reason ? `: ${reason}` : ''}`);
             return 'failed';
         } catch (e) {
-            console.warn(`[LlamaCpp] Slot ${action} of ${filename} failed:`, e);
+            if (!signal?.aborted) console.warn(`[LlamaCpp] Slot ${action} of ${filename} failed:`, e);
             return 'failed';
         }
     }

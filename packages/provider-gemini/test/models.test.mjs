@@ -231,6 +231,32 @@ describe('GeminiProvider explicit caching', () => {
         assert.equal(fetched.length, 1);
         assert.ok(fetched[0].includes('/v1beta/cachedContents'), fetched[0]);
     });
+
+    describe('that cannot create the cache', () => {
+        const create = (config = { apiKey: 'test-key' }) => new GeminiProvider().createCache(config, 'gemini-3.8-flash', 'System.', CONTENTS, 60);
+
+        it('rejects with the status of a refused request', async () => {
+            for (const status of [400, 429]) {
+                globalThis.fetch = async () => Response.json({ error: { code: status, message: 'Refused.' } }, { status });
+                await assert.rejects(create(), err => err.status === status && err.message.includes('Refused.'));
+            }
+        });
+
+        it('rejects with the original error when nothing answers', async () => {
+            globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
+            await assert.rejects(create(), { name: 'TypeError', message: 'Failed to fetch' });
+        });
+
+        it('rejects without an API key and sends nothing', async () => {
+            await assert.rejects(create({}), /API key is required/);
+            assert.deepEqual(fetched, []);
+        });
+
+        it('rejects an answer that names no cache', async () => {
+            globalThis.fetch = async () => Response.json({});
+            await assert.rejects(create(), /no cache name/);
+        });
+    });
 });
 
 describe('GeminiProvider tool call support', () => {

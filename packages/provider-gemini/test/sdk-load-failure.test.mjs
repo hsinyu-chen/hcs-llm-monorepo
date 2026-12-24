@@ -30,13 +30,13 @@ describe('GeminiProvider SDK load failure', { timeout: 10_000 }, () => {
         await nextTurn();
     });
 
-    it('rejects a generation and a token count with the load error', async () => {
+    it('rejects a generation, a token count and a cache creation with the load error', async () => {
         await assert.rejects(generate(), LOAD_ERROR);
         await assert.rejects(provider.countTokens(CONFIG, 'test-model', CONTENTS), LOAD_ERROR);
+        await assert.rejects(provider.createCache(CONFIG, 'test-model', '', CONTENTS, 60), LOAD_ERROR);
     });
 
-    it('answers a cache call as for any other failure', async () => {
-        assert.equal(await provider.createCache(CONFIG, 'test-model', '', CONTENTS, 60), null);
+    it('answers the other cache calls as for any other failure', async () => {
         assert.equal(await provider.getCache(CONFIG, 'cachedContents/test'), null);
         assert.equal(await provider.updateCacheTTL(CONFIG, 'cachedContents/test', 60), null);
         assert.equal(await provider.deleteCache(CONFIG, 'cachedContents/test'), undefined);

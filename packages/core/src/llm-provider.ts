@@ -283,6 +283,7 @@ export interface LLMProvider {
     getPreview?(contents: LLMContent[]): LLMContent[];
 
     // Context Caching
+    /** `null` when the model has no cache to create; rejects when creating it fails. */
     createCache?(config: LLMProviderConfig, modelId: string, systemInstruction: string, contents: LLMContent[], ttlSeconds: number): Promise<LLMCacheInfo | null>;
     getCache?(config: LLMProviderConfig, name: string): Promise<LLMCacheInfo | null>;
     updateCacheTTL?(config: LLMProviderConfig, name: string, ttlSeconds: number): Promise<LLMCacheInfo | null>;

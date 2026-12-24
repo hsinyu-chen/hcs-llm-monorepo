@@ -508,32 +508,26 @@ export class GeminiProvider implements LLMProvider {
 
     async createCache(config: LLMProviderConfig, modelId: string, systemInstruction: string, contents: LLMContent[], ttlSeconds: number): Promise<LLMCacheInfo | null> {
         if (!this.hasExplicitCache(modelId)) return null;
-        const geminiContents = contents.map(c => this.toGeminiContent(c));
-        let client;
-        try { client = await this.getClient(config); } catch { return null; }
-        try {
-            const params: CreateCachedContentParameters = {
-                model: modelId,
-                config: {
-                    contents: geminiContents,
-                    systemInstruction: { parts: [{ text: systemInstruction }] },
-                    tools: this.defaultTools,
-                    ttl: ttlSeconds + ' s'
-                }
-            };
-            const cache = await client.caches.create(params);
-            return {
-                name: cache.name || '',
-                displayName: cache.displayName || undefined,
-                model: cache.model || '',
-                createTime: cache.createTime ? new Date(cache.createTime).getTime() : undefined,
-                expireTime: cache.expireTime ? new Date(cache.expireTime).getTime() : undefined,
-                usageMetadata: cache.usageMetadata ? { totalTokenCount: cache.usageMetadata.totalTokenCount || 0 } : undefined
-            };
-        } catch (e) {
-            console.warn('Cache creation failed:', e);
-            return null;
-        }
+        const client = await this.getClient(config);
+        const params: CreateCachedContentParameters = {
+            model: modelId,
+            config: {
+                contents: contents.map(c => this.toGeminiContent(c)),
+                systemInstruction: { parts: [{ text: systemInstruction }] },
+                tools: this.defaultTools,
+                ttl: ttlSeconds + ' s'
+            }
+        };
+        const cache = await client.caches.create(params);
+        if (!cache.name) throw new Error('Gemini answered with no cache name');
+        return {
+            name: cache.name,
+            displayName: cache.displayName || undefined,
+            model: cache.model || '',
+            createTime: cache.createTime ? new Date(cache.createTime).getTime() : undefined,
+            expireTime: cache.expireTime ? new Date(cache.expireTime).getTime() : undefined,
+            usageMetadata: cache.usageMetadata ? { totalTokenCount: cache.usageMetadata.totalTokenCount || 0 } : undefined
+        };
     }
 
     async getCache(config: LLMProviderConfig, name: string): Promise<LLMCacheInfo | null> {

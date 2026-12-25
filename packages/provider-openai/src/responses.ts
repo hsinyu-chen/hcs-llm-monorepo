@@ -23,6 +23,7 @@ import {
     blankToUndefined,
     estimateTokens,
     normalizeBaseUrl,
+    OPENAI_BASE_URL,
     probeModels,
     profileRates
 } from './shared.js';
@@ -176,7 +177,7 @@ export class OpenAIResponsesProvider implements LLMProvider {
 
     private extractConfig(config: LLMProviderConfig) {
         return {
-            baseUrl: normalizeBaseUrl(config.baseUrl),
+            baseUrl: normalizeBaseUrl(config.baseUrl) || OPENAI_BASE_URL,
             apiKey: (config.apiKey ?? '').trim(),
             modelId: resolveModelId(config),
             temperature: blankToUndefined(config.temperature),

@@ -43,6 +43,17 @@ describe('OpenAIProvider probe', () => {
         assert.deepEqual(requests, [{ url: 'http://openai.test/models', headers: { Authorization: 'Bearer test-key' } }]);
     });
 
+    it('reports a blank base URL without a request, and an abort before that', async () => {
+        for (const baseUrl of [undefined, '', '/']) {
+            const { ok, reason, message } = await probe({ baseUrl });
+            assert.deepEqual({ ok, reason }, { ok: false, reason: 'unreachable' });
+            assert.match(message, /needs a base URL/);
+        }
+        const stopped = new Error('stopped');
+        await assert.rejects(probe({ baseUrl: '' }, { signal: AbortSignal.abort(stopped) }), e => e === stopped);
+        assert.deepEqual(requests, []);
+    });
+
     it('sends no Authorization header when the API key is blank', async () => {
         await probe({ apiKey: '  ' });
         assert.deepEqual(requests[0].headers, {});

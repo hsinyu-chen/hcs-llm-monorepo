@@ -1,13 +1,14 @@
 import { LLMContent, LLMPricingRates, LLMProbeResult, LLMProviderConfig, probeJson } from '@hcs/llm-core';
 
-const OPENAI_BASE_URL = 'https://api.openai.com/v1';
+export const OPENAI_BASE_URL = 'https://api.openai.com/v1';
 
 export function blankToUndefined<T>(value: T): T | undefined {
     return typeof value === 'string' && value.trim() === '' ? undefined : value;
 }
 
+/** Empty when no address is given. */
 export function normalizeBaseUrl(baseUrl: string | undefined): string {
-    return (baseUrl ?? '').trim().replace(/\/+$/, '') || OPENAI_BASE_URL;
+    return (baseUrl ?? '').trim().replace(/\/+$/, '');
 }
 
 /** Local OpenAI-compatible servers need no key; a service that does answers 401. */

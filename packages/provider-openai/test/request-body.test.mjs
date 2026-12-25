@@ -50,6 +50,15 @@ describe('OpenAIProvider request body', () => {
         assert.equal(request.headers['Authorization'], 'Bearer test-key');
     });
 
+    it('rejects without a request when the base URL is blank', async () => {
+        chatRequests = [];
+        for (const baseUrl of [undefined, '', '  ', '/']) {
+            const run = new OpenAIProvider().generateContentStream({ baseUrl, apiKey: 'test-key' }, [{ role: 'user', parts: [{ text: 'Hello' }] }], '', {});
+            await assert.rejects(run.next(), /needs a base URL/, JSON.stringify(baseUrl));
+        }
+        assert.equal(chatRequests.length, 0);
+    });
+
     it('sends no Authorization header when the API key is empty or blank', async () => {
         for (const apiKey of [undefined, '', '   ']) {
             const { request } = await generate({}, {}, { apiKey });
@@ -155,7 +164,7 @@ describe('OpenAIProvider isConfigured', () => {
         assert.equal(provider.isConfigured({ baseUrl: BASE_URL }), true);
         assert.equal(provider.isConfigured({ baseUrl: BASE_URL, apiKey: '  ' }), true);
         assert.equal(provider.isConfigured({ baseUrl: BASE_URL, apiKey: 'test-key' }), true);
-        assert.equal(provider.isConfigured({ baseUrl: '   ', apiKey: 'test-key' }), false);
+        for (const baseUrl of ['   ', '/', ' // ']) assert.equal(provider.isConfigured({ baseUrl, apiKey: 'test-key' }), false, baseUrl);
         assert.equal(provider.isConfigured({ apiKey: 'test-key' }), false);
     });
 });

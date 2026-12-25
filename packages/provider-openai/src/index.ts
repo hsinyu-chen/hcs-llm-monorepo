@@ -24,12 +24,16 @@ import {
     blankToUndefined,
     estimateTokens,
     normalizeBaseUrl,
+    OPENAI_BASE_URL,
     probeModels,
     profileRates
 } from './shared.js';
 
 /** Reasoning effort sent in chat_template_kwargs when the profile sets none. */
 export const OPENAI_DEFAULT_REASONING_EFFORT = 'low';
+
+/** This provider assumes no address: a key meant for another service must not go to OpenAI. */
+const NO_BASE_URL = `The OpenAI-compatible provider needs a base URL, for example ${OPENAI_BASE_URL}`;
 
 const GPT_4O_ID = 'gpt-4o';
 
@@ -70,7 +74,7 @@ export class OpenAIProvider implements LLMProvider {
     }
 
     isConfigured(config: LLMProviderConfig): boolean {
-        return !!(config.baseUrl && config.baseUrl.trim());
+        return normalizeBaseUrl(config.baseUrl) !== '';
     }
 
     getCapabilities(config?: LLMProviderConfig): LLMProviderCapabilities {
@@ -175,7 +179,9 @@ export class OpenAIProvider implements LLMProvider {
     }
 
     async probe(config: LLMProviderConfig, opts: { signal?: AbortSignal } = {}): Promise<LLMProbeResult> {
+        opts.signal?.throwIfAborted();
         const c = this.extractConfig(config);
+        if (!c.baseUrl) return { ok: false, reason: 'unreachable', message: NO_BASE_URL };
         return probeModels(c.baseUrl, c.apiKey, opts.signal);
     }
 
@@ -187,6 +193,7 @@ export class OpenAIProvider implements LLMProvider {
     ): AsyncGenerator<LLMStreamChunk> {
         const c = this.extractConfig(providerConfig);
         const baseUrl = c.baseUrl;
+        if (!baseUrl) throw new Error(NO_BASE_URL);
 
         const messages = this.toOpenAIMessages(systemInstruction, contents);
 

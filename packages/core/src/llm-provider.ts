@@ -92,11 +92,6 @@ export interface LLMUsageMetadata {
     prompt: number;
     candidates: number;
     cached: number;
-    /**
-     * What the service bills on top of `prompt` for writing its cache, as a number of input tokens at the
-     * model's input price. Absent from a provider whose service bills nothing for it.
-     */
-    cacheWriteSurcharge?: number;
     promptSpeed?: number;      // tokens/s
     completionSpeed?: number;  // tokens/s
     totalDuration?: number;    // ms

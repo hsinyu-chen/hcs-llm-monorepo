@@ -28,11 +28,9 @@ describe('ClaudeProvider request', () => {
         assert.equal((await generate({ config: providerConfig({ baseUrl: ' ' }) })).request.url, 'https://api.anthropic.com/v1/messages');
     });
 
-    it('keeps the system prompt in the cache for an hour, or five minutes when the profile says so', async () => {
-        const system = async additional => (await generate({ system: 'Rules.', config: providerConfig({}, additional) })).body.system;
-        assert.deepEqual(await system({}), [{ type: 'text', text: 'Rules.', cache_control: { ...ephemeral, ttl: '1h' } }]);
-        assert.deepEqual(await system({ cacheTtl: '5m' }), [{ type: 'text', text: 'Rules.', cache_control: { ...ephemeral, ttl: '5m' } }]);
-        assert.deepEqual(await system({ cacheTtl: 'forever' }), [{ type: 'text', text: 'Rules.', cache_control: { ...ephemeral, ttl: '1h' } }]);
+    it('keeps the system prompt in the cache for an hour', async () => {
+        assert.deepEqual((await generate({ system: 'Rules.' })).body.system, [{ type: 'text', text: 'Rules.', cache_control: { ...ephemeral, ttl: '1h' } }]);
+        assert.equal((await generate({ system: ' ' })).body.system, undefined);
     });
 
     it('sends tools and marks the last block of the messages for the next step of the loop', async () => {
@@ -65,26 +63,20 @@ describe('ClaudeProvider request', () => {
         assert.equal((await generate({ genConfig: { responseSchema: SCHEMA, tools: [TOOL] } })).body.output_config, undefined);
     });
 
-    it('sends the thinking level that the model allows', async () => {
-        const sent = async (modelId, thinkingLevel) => {
-            const { body } = await generate({ config: providerConfig({ modelId }, { thinkingLevel }) });
-            return [body.thinking, body.output_config];
-        };
-        const adaptive = { type: 'adaptive', display: 'summarized' };
-        assert.deepEqual(await sent('claude-sonnet-5-6', 'high'), [adaptive, { effort: 'high' }]);
-        assert.deepEqual(await sent('claude-sonnet-5-6', 'none'), [adaptive, { effort: 'low' }]);
-        assert.deepEqual(await sent('claude-haiku-5-5', 'none'), [{ type: 'disabled' }, undefined]);
-        assert.deepEqual(await sent('claude-sonnet-5-6', 'nonsense'), [adaptive, undefined]);
-        assert.deepEqual(await sent('claude-older-model', undefined), [undefined, undefined]);
-        assert.deepEqual(await sent('claude-older-model', 'max'), [adaptive, { effort: 'max' }]);
+    it('sends a stored thinking level, also beside a schema, and leaves an unknown one out', async () => {
+        const sent = async (thinkingLevel, genConfig) => (await generate({ config: providerConfig({}, { thinkingLevel }), genConfig })).body.output_config;
+        assert.deepEqual(await sent('high'), { effort: 'high' });
+        assert.equal(await sent('none'), undefined);
+        const both = await sent('low', { responseSchema: SCHEMA });
+        assert.equal(both.effort, 'low');
+        assert.equal(both.format.type, 'json_schema');
     });
 
-    it('takes max_tokens from the request, then the profile, then the model', async () => {
+    it('takes max_tokens from the request, then the profile, then the most a model writes', async () => {
         const limit = async (config, genConfig) => (await generate({ config: providerConfig(config), genConfig })).body.max_tokens;
         assert.equal(await limit({ maxOutputTokens: 500 }, { maxOutputTokens: 90 }), 90);
         assert.equal(await limit({ maxOutputTokens: 500 }), 500);
         assert.equal(await limit({ maxOutputTokens: '' }), 128000);
-        assert.equal(await limit({ modelId: 'claude-older-model' }), 64000);
     });
 
     it('never sends sampling settings', async () => {

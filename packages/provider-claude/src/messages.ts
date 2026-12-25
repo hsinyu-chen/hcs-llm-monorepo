@@ -94,8 +94,10 @@ export function toMessages(contents: LLMContent[], hasTools: boolean): ClaudeMes
     return messages[0]?.role === 'assistant' ? [{ role: 'user', content: [{ type: 'text', text: '…' }] }, ...messages] : messages;
 }
 
-/** The messages with the blocks of the last one edited. */
-export function withLastBlocks(messages: ClaudeMessage[], edit: (blocks: ContentBlockParam[]) => ContentBlockParam[]): ClaudeMessage[] {
-    const last = messages.at(-1);
-    return last ? [...messages.slice(0, -1), { ...last, content: edit(last.content) }] : messages;
+/** The messages with a cache mark at their end, which holds for five minutes. */
+export function markForCache(messages: ClaudeMessage[]): ClaudeMessage[] {
+    return messages.map((message, i) => i < messages.length - 1 ? message : {
+        ...message,
+        content: message.content.map((block, j) => j < message.content.length - 1 ? block : { ...block, cache_control: { type: 'ephemeral' } })
+    });
 }

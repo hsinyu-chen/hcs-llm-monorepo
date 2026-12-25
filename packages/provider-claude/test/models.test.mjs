@@ -17,18 +17,11 @@ describe('ClaudeProvider models', () => {
         assert.deepEqual(custom.getRates(), { input: 3, cached: 0, output: 0 });
     });
 
-    it('charges a long prompt of Haiku 5.5 at the higher rates as a whole', () => {
-        const { getRates } = modelOf('claude-haiku-5-5');
-        assert.deepEqual(getRates(100_000), { input: 0.10, cached: 0.01, output: 0.50 });
-        assert.deepEqual(getRates(100_001), { input: 0.50, cached: 0.05, output: 2.50 });
-        assert.deepEqual(modelOf('claude-opus-5-6').getRates(900_000), { input: 4, cached: 0.2, output: 20 });
-    });
-
-    it('offers to turn thinking off only where the model can', () => {
-        const canStop = CLAUDE_MODEL_PRESETS.filter(p => modelOf(p.id).allowedThinkingLevels.includes('none')).map(p => p.id);
-        assert.deepEqual(canStop, ['claude-haiku-5-5']);
-        assert.equal(resolveClaudeThinkingLevel(providerConfig({}, { thinkingLevel: 'None' })), 'low');
+    it('offers every listed model the levels it has', () => {
+        for (const { id } of CLAUDE_MODEL_PRESETS) assert.deepEqual(modelOf(id).allowedThinkingLevels, ['low', 'medium', 'high', 'xhigh', 'max']);
+        assert.equal(resolveClaudeThinkingLevel(providerConfig({}, { thinkingLevel: 'max' })), 'max');
         assert.equal(resolveClaudeThinkingLevel(providerConfig()), undefined);
+        assert.deepEqual(modelOf('claude-opus-5-6').getRates(900_000), { input: 4, cached: 0.2, output: 20 });
     });
 
     it('is configured by a key alone and offers no cache to create', () => {
@@ -40,26 +33,24 @@ describe('ClaudeProvider models', () => {
 });
 
 describe('ClaudeProvider probe', () => {
-    it('lists the models, the known ones first, with their context size', async () => {
-        respondWith(json({ data: [{ id: 'claude-new', max_input_tokens: 5 }, { id: 'claude-haiku-5-5', max_input_tokens: 1_000_000 }, { id: 7 }, { id: DEFAULT_CLAUDE_MODEL_ID, max_input_tokens: null }] }));
+    it('lists the models from 5.6 on, with their context size', async () => {
+        const older = ['claude-haiku-5-5', 'claude-fable-5-2', 'claude-sonnet-5', 'claude-opus-4-8', 'claude-haiku-4-5-20251001', 'claude-opus-5-20260401', 'something-else'];
+        const newer = [{ id: 'claude-opus-5-6', max_input_tokens: 1_000_000 }, { id: 'claude-sonnet-5-10', max_input_tokens: null }, { id: 'claude-haiku-6' }, { id: 'claude-opus-5-7-20270101' }];
+        respondWith(json({ data: [...older.map(id => ({ id })), { id: 7 }, ...newer] }));
         assert.deepEqual(await provider.probe(providerConfig()), {
             ok: true,
-            models: [{ id: DEFAULT_CLAUDE_MODEL_ID }, { id: 'claude-haiku-5-5', contextSize: 1_000_000 }, { id: 'claude-new', contextSize: 5 }]
+            models: [{ id: 'claude-opus-5-6', contextSize: 1_000_000 }, { id: 'claude-sonnet-5-10' }, { id: 'claude-haiku-6' }, { id: 'claude-opus-5-7-20270101' }]
         });
         assert.equal(requests[0].url, `${BASE_URL}/v1/models?limit=1000`);
         assert.equal(requests[0].headers['authorization'], 'Bearer test-key');
         assert.equal(requests[0].headers['anthropic-dangerous-direct-browser-access'], 'true');
     });
 
-    it('tells a wrong key from an account that forbids browsers', async () => {
+    it('reports a wrong key without quoting it', async () => {
         respondWith(errorAnswer(401, 'authentication_error', 'invalid x-api-key test-key'));
         const wrong = await provider.probe(providerConfig());
         assert.equal(wrong.reason, 'unauthorized');
         assert.equal(wrong.message.includes('test-key'), false);
-        respondWith(errorAnswer(401, 'authentication_error', 'CORS requests are not allowed for this Organization'));
-        const forbidden = await provider.probe(providerConfig());
-        assert.equal(forbidden.reason, 'http');
-        assert.equal(forbidden.status, 401);
     });
 
     it('does not take another JSON answer for this service', async () => {
@@ -74,9 +65,9 @@ describe('ClaudeProvider countTokens', () => {
     it('counts the text of all messages as one', async () => {
         respondWith(json({ input_tokens: 42 }));
         const contents = [{ role: 'model', parts: [{ text: 'One' }, { functionCall: { name: 'look', args: {} } }] }, { role: 'user', parts: [{ text: 'Two' }] }];
-        assert.equal(await provider.countTokens(providerConfig(), 'claude-haiku-5-5', contents), 42);
+        assert.equal(await provider.countTokens(providerConfig(), 'claude-opus-5-6', contents), 42);
         assert.equal(requests[0].url, `${BASE_URL}/v1/messages/count_tokens`);
-        assert.deepEqual(requests[0].body, { model: 'claude-haiku-5-5', messages: [{ role: 'user', content: 'One\n\nTwo' }] });
+        assert.deepEqual(requests[0].body, { model: 'claude-opus-5-6', messages: [{ role: 'user', content: 'One\n\nTwo' }] });
     });
 
     it('answers 0 for no text without a request, and rejects with the code of an error', async () => {

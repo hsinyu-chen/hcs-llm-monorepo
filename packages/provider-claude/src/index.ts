@@ -2,7 +2,6 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { MessageCreateParamsStreaming, RawMessageStreamEvent, Tool, ToolChoice } from '@anthropic-ai/sdk/resources/messages';
 import {
     blankToUndefined,
-    editText,
     LLMContent,
     LLMGenerateConfig,
     LLMHttpError,
@@ -22,31 +21,25 @@ import {
     withoutKey,
     withoutThoughtSignatures
 } from '@hcs/llm-core';
-import { JsonValueFilter } from './json-value.js';
-import { ClaudeMessage, packThinking, ThinkingParam, toMessages, withLastBlocks } from './messages.js';
+import { markForCache, packThinking, ThinkingParam, toMessages } from './messages.js';
 import {
     availableModels,
-    CLAUDE_MODEL_PRESETS,
+    CLAUDE_MAX_TOKENS,
     DEFAULT_CLAUDE_MODEL_ID,
-    findClaudePreset,
-    claudeMaxTokens,
-    resolveClaudeCacheTtl,
     resolveClaudeThinkingLevel,
     resolveModelId
 } from './models.js';
-import { forbidsBrowsers, probeModels } from './probe.js';
+import { probeModels } from './probe.js';
 
 export {
-    CLAUDE_CACHE_TTLS,
+    CLAUDE_MAX_TOKENS,
     CLAUDE_MODEL_PRESETS,
     CLAUDE_THINKING_LEVELS,
-    claudeMaxTokens,
     DEFAULT_CLAUDE_MODEL_ID,
     findClaudePreset,
-    resolveClaudeCacheTtl,
     resolveClaudeThinkingLevel
 } from './models.js';
-export type { ClaudeCacheTtl, ClaudeModelPreset, ClaudeThinkingLevel } from './models.js';
+export type { ClaudeModelPreset, ClaudeThinkingLevel } from './models.js';
 
 export const CLAUDE_BASE_URL = 'https://api.anthropic.com';
 
@@ -69,8 +62,6 @@ const ERROR_STATUS: Readonly<Record<string, number>> = {
     overloaded_error: 529
 };
 
-const CACHE_WRITE_SURCHARGE = { '5m': 0.25, '1h': 1 };
-
 const CUT_OFF = 'The connection to Claude ended before the answer was complete.';
 
 /** Only a connection that was cut leaves an event that is not JSON. */
@@ -90,14 +81,6 @@ function normalizeBaseUrl(baseUrl: string | undefined): string {
     return (baseUrl ?? '').trim().replace(/\/+$/, '').replace(/\/v1$/i, '') || CLAUDE_BASE_URL;
 }
 
-type ClaudeRequest = Omit<MessageCreateParamsStreaming, 'messages'> & { messages: ClaudeMessage[] };
-
-interface OpenedStream {
-    body: ReadableStream<Uint8Array>;
-    /** Whether the format was only asked for in the messages. */
-    formatInText: boolean;
-}
-
 interface HeldToolCall {
     index: number;
     id: string;
@@ -115,7 +98,6 @@ class AnswerState {
     private input = 0;
     private cacheRead = 0;
     private cacheWritten = 0;
-    private surcharge = 0;
     private output = 0;
 
     /** The part of the event that a caller sees; an empty chunk when there is none. */
@@ -126,8 +108,6 @@ class AnswerState {
                 this.input = usage.input_tokens;
                 this.cacheRead = usage.cache_read_input_tokens ?? 0;
                 this.cacheWritten = usage.cache_creation_input_tokens ?? 0;
-                this.surcharge = (usage.cache_creation?.ephemeral_5m_input_tokens ?? 0) * CACHE_WRITE_SURCHARGE['5m']
-                    + (usage.cache_creation?.ephemeral_1h_input_tokens ?? 0) * CACHE_WRITE_SURCHARGE['1h'];
                 this.output = usage.output_tokens;
                 return {};
             }
@@ -181,8 +161,7 @@ class AnswerState {
         return {
             prompt: this.input + this.cacheWritten + this.cacheRead,
             candidates: this.output,
-            cached: this.cacheRead,
-            cacheWriteSurcharge: this.surcharge
+            cached: this.cacheRead
         };
     }
 }
@@ -190,9 +169,6 @@ class AnswerState {
 export class ClaudeProvider implements LLMProvider {
     readonly providerName = 'claude';
     settingsComponentId = 'claude-settings';
-
-    /** The model and schema pairs whose format the API refused and then answered without. */
-    private readonly refusedFormats = new Set<string>();
 
     private apiKey(config: LLMProviderConfig): string {
         return (config.apiKey ?? '').trim();
@@ -222,7 +198,7 @@ export class ClaudeProvider implements LLMProvider {
     }
 
     async probe(config: LLMProviderConfig, opts: { signal?: AbortSignal } = {}): Promise<LLMProbeResult> {
-        return probeModels(normalizeBaseUrl(config.baseUrl), this.apiKey(config), CLAUDE_MODEL_PRESETS.map(p => p.id), opts.signal);
+        return probeModels(normalizeBaseUrl(config.baseUrl), this.apiKey(config), opts.signal);
     }
 
     /** Counts the text only: a history that stops at a tool call is not a request the API would count. */
@@ -256,8 +232,9 @@ export class ClaudeProvider implements LLMProvider {
         providerConfig: LLMProviderConfig,
         contents: LLMContent[],
         systemInstruction: string,
-        config: LLMGenerateConfig
-    ): ClaudeRequest {
+        config: LLMGenerateConfig,
+        toSchema: ClaudeSdk['outputSchema']
+    ): MessageCreateParamsStreaming {
         const model = resolveModelId(providerConfig);
         const level = resolveClaudeThinkingLevel(providerConfig);
         const tools = config.tools?.map((t): Tool => ({
@@ -267,24 +244,24 @@ export class ClaudeProvider implements LLMProvider {
             eager_input_streaming: true
         })) ?? [];
         const messages = toMessages(contents, tools.length > 0);
+        const schema = config.responseSchema && tools.length === 0 ? toSchema(config.responseSchema) : undefined;
         const toolChoice = config.toolConfig as ToolChoice | undefined
             ?? (toolCallCapabilities(providerConfig, true).supportsParallelToolCalls ? undefined : { type: 'auto', disable_parallel_tool_use: true });
 
         return {
             model,
             stream: true,
-            max_tokens: config.maxOutputTokens || blankToUndefined(providerConfig.maxOutputTokens) || claudeMaxTokens(providerConfig),
+            max_tokens: config.maxOutputTokens || blankToUndefined(providerConfig.maxOutputTokens) || CLAUDE_MAX_TOKENS,
             ...(systemInstruction.trim() ? {
-                system: [{ type: 'text', text: systemInstruction, cache_control: { type: 'ephemeral', ttl: resolveClaudeCacheTtl(providerConfig) } }]
+                system: [{ type: 'text', text: systemInstruction, cache_control: { type: 'ephemeral', ttl: '1h' } }]
             } : {}),
             // Every step of a tool loop repeats the messages of the step before it; other requests share no more than the system prompt.
-            messages: tools.length === 0 ? messages : withLastBlocks(messages, blocks =>
-                blocks.map((block, i) => i === blocks.length - 1 ? { ...block, cache_control: { type: 'ephemeral' } } : block)),
+            messages: tools.length > 0 ? markForCache(messages) : messages,
             ...(tools.length > 0 ? { tools, ...(toolChoice ? { tool_choice: toolChoice } : {}) } : {}),
-            // An unlisted id can be a model from before adaptive thinking.
-            ...(level === 'none' ? { thinking: { type: 'disabled' } }
-                : level || findClaudePreset(providerConfig) ? { thinking: { type: 'adaptive', display: 'summarized' } } : {}),
-            ...(level && level !== 'none' ? { output_config: { effort: level } } : {})
+            thinking: { type: 'adaptive', display: 'summarized' },
+            ...(level || schema ? {
+                output_config: { ...(level ? { effort: level } : {}), ...(schema ? { format: { type: 'json_schema', schema } } : {}) }
+            } : {})
         };
     }
 
@@ -296,51 +273,15 @@ export class ClaudeProvider implements LLMProvider {
     ): AsyncGenerator<LLMStreamChunk> {
         const { signal } = config;
         const { sdk, client } = await this.connect(providerConfig, signal);
-        const request = this.buildRequest(providerConfig, contents, systemInstruction, config);
-        const schema = config.responseSchema && !request.tools ? sdk.outputSchema(config.responseSchema) : undefined;
+        const request = this.buildRequest(providerConfig, contents, systemInstruction, config, sdk.outputSchema);
 
         try {
-            const stream = await this.open(sdk, client, request, schema, signal);
-            const answer = this.readAnswer(stream.body, !!request.tools, signal);
-            yield* stream.formatInText ? editText(answer, new JsonValueFilter(schema?.['type'])) : answer;
+            const { body } = await client.messages.create(request, { signal }).asResponse();
+            if (!body) throw new Error('No response body from server.');
+            yield* this.readAnswer(body, !!request.tools, signal);
         } catch (e) {
             throw signal?.aborted ? signal.reason : this.toError(sdk, e, providerConfig);
         }
-    }
-
-    /**
-     * Sends the request. The API refuses a schema that is too complex for the model, with nothing but its wording to tell
-     * that apart; the request is then sent again with the format asked for in the last message instead.
-     */
-    private async open(
-        sdk: ClaudeSdk,
-        client: Anthropic,
-        request: ClaudeRequest,
-        schema: Record<string, unknown> | undefined,
-        signal: AbortSignal | undefined
-    ): Promise<OpenedStream> {
-        const send = async (params: ClaudeRequest): Promise<ReadableStream<Uint8Array>> => {
-            const { body } = await client.messages.create(params, { signal }).asResponse();
-            if (!body) throw new Error('No response body from server.');
-            return body;
-        };
-        if (!schema) return { body: await send(request), formatInText: false };
-
-        const schemaText = JSON.stringify(schema);
-        const pair = `${request.model}\n${schemaText}`;
-        if (!this.refusedFormats.has(pair)) {
-            try {
-                const format = { type: 'json_schema' as const, schema };
-                return { body: await send({ ...request, output_config: { ...request.output_config, format } }), formatInText: false };
-            } catch (e) {
-                if (!(e instanceof sdk.APIError) || e.type !== 'invalid_request_error' || e.errorCode) throw e;
-            }
-        }
-        const ask = `Answer with one JSON value that matches this JSON Schema, and nothing before or after it:\n${schemaText}`;
-        const body = await send({ ...request, messages: withLastBlocks(request.messages, blocks => [...blocks, { type: 'text', text: ask }]) });
-        // Only now is it known that the format was the reason.
-        this.refusedFormats.add(pair);
-        return { body, formatInText: true };
     }
 
     private async *readAnswer(body: ReadableStream<Uint8Array>, keepThinking: boolean, signal: AbortSignal | undefined): AsyncGenerator<LLMStreamChunk> {
@@ -386,7 +327,6 @@ export class ClaudeProvider implements LLMProvider {
         if (error instanceof sdk.APIConnectionError) return error.cause ?? error;
         if (!(error instanceof sdk.APIError) || error.status === undefined) return error;
         const text = withoutKey(error.error ? JSON.stringify(error.error) : error.message, this.apiKey(config));
-        const message = `Claude API error (${error.status}): ${text}`;
-        return forbidsBrowsers(error.error) ? new Error(message) : new LLMHttpError(message, error.status);
+        return new LLMHttpError(`Claude API error (${error.status}): ${text}`, error.status);
     }
 }

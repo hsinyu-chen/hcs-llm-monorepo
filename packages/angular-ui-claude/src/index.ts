@@ -2,17 +2,14 @@ import { Component, computed, inject, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DEFAULT_LLM_TRANSLATIONS, LLM_CONFIG_DATA, LLM_SHOW_PRICING, LLM_TRANSLATIONS, LLMModelFieldComponent, LLMPriceFieldsComponent } from '@hcs/llm-angular-common';
 import {
-  claudeMaxTokens,
   CLAUDE_BASE_URL,
-  CLAUDE_CACHE_TTLS,
+  CLAUDE_MAX_TOKENS,
   CLAUDE_MODEL_PRESETS,
   CLAUDE_THINKING_LEVELS,
-  ClaudeCacheTtl,
   ClaudeModelPreset,
   ClaudeProvider,
   ClaudeThinkingLevel,
   findClaudePreset,
-  resolveClaudeCacheTtl,
   resolveClaudeThinkingLevel
 } from '@hcs/llm-provider-claude';
 
@@ -44,9 +41,6 @@ import {
         @if (showPricing()) {
           <small class="field-hint">{{ priceHint(p) }}</small>
         }
-        @if (p.smallFormatsOnly) {
-          <small class="field-hint">{{ i18n().settings.smallFormatsOnlyHint }}</small>
-        }
       }
 
       <hcs-llm-model-field #modelField [provider]="provider" (configChanged)="configChanged.emit()" />
@@ -59,30 +53,16 @@ import {
         <label for="claudeEffort">{{ i18n().settings.reasoningEffort }}</label>
         <select id="claudeEffort" [ngModel]="thinkingLevel() ?? ''" (ngModelChange)="setThinkingLevel($event)">
           <option value="">{{ i18n().settings.apiDefault }}</option>
-          @for (level of thinkingLevels(); track level) {
-            <option [value]="level">{{ level === 'none' ? i18n().settings.thinkingOff : level }}</option>
+          @for (level of thinkingLevels; track level) {
+            <option [value]="level">{{ level }}</option>
           }
         </select>
       </div>
-      @if (!thinkingLevels().includes('none')) {
-        <small class="field-hint">{{ i18n().settings.alwaysThinks }}</small>
-      }
-
-      <div class="form-group">
-        <label for="claudeCacheTtl">{{ i18n().settings.cacheTtl }}</label>
-        <select id="claudeCacheTtl" [ngModel]="cacheTtl()" (ngModelChange)="setCacheTtl($event)">
-          @for (ttl of cacheTtls; track ttl) {
-            <option [value]="ttl">{{ ttl === '1h' ? i18n().settings.cacheTtlHour : i18n().settings.cacheTtlMinutes }}</option>
-          }
-        </select>
-      </div>
-      <small class="field-hint">{{ i18n().settings.cacheTtlHint }}</small>
-
       <div class="advanced-divider">{{ i18n().settings.extendedConfig }}</div>
 
       <div class="form-group">
         <label for="claudeMaxTokens">{{ i18n().settings.maxTokens }}</label>
-        <input id="claudeMaxTokens" type="number" step="128" min="1" [placeholder]="maxTokens()"
+        <input id="claudeMaxTokens" type="number" step="128" min="1" [placeholder]="maxTokens"
                [(ngModel)]="config.settings.maxOutputTokens" (ngModelChange)="configChanged.emit()">
       </div>
       <small class="field-hint">{{ i18n().settings.maxTokensIncludesReasoning }}</small>
@@ -105,8 +85,9 @@ export class ClaudeConfigComponent {
 
   readonly provider = new ClaudeProvider();
   readonly presets = CLAUDE_MODEL_PRESETS;
-  readonly cacheTtls = CLAUDE_CACHE_TTLS;
+  readonly thinkingLevels = CLAUDE_THINKING_LEVELS;
   readonly defaultBaseUrl = CLAUDE_BASE_URL;
+  readonly maxTokens = String(CLAUDE_MAX_TOKENS);
 
   constructor() {
     this.config.settings.additionalSettings ??= {};
@@ -117,29 +98,12 @@ export class ClaudeConfigComponent {
     return findClaudePreset(this.config.settings);
   }
 
-  thinkingLevels(): readonly ClaudeThinkingLevel[] {
-    return this.preset()?.allowedThinkingLevels ?? CLAUDE_THINKING_LEVELS;
-  }
-
   thinkingLevel(): ClaudeThinkingLevel | undefined {
     return resolveClaudeThinkingLevel(this.config.settings);
   }
 
-  cacheTtl(): ClaudeCacheTtl {
-    return resolveClaudeCacheTtl(this.config.settings);
-  }
-
-  /** What is sent when the field is empty. */
-  maxTokens(): string {
-    return String(claudeMaxTokens(this.config.settings));
-  }
-
-  priceHint({ listPrice, longPrompt }: ClaudeModelPreset): string {
-    const { modelPrice, modelLongPromptPrice } = this.i18n().settings;
-    const fill = (text: string, { input, output }: { input: number; output: number }) =>
-      text.replace('{{input}}', String(input)).replace('{{output}}', String(output));
-    const long = longPrompt && fill(modelLongPromptPrice, longPrompt.price).replace('{{tokens}}', longPrompt.over.toLocaleString());
-    return [fill(modelPrice, listPrice), long].filter(Boolean).join(' ');
+  priceHint({ listPrice }: ClaudeModelPreset): string {
+    return this.i18n().settings.modelPrice.replace('{{input}}', String(listPrice.input)).replace('{{output}}', String(listPrice.output));
   }
 
   usePreset(id: string) {
@@ -151,11 +115,6 @@ export class ClaudeConfigComponent {
     const settings = this.config.settings.additionalSettings!;
     if (level) settings['thinkingLevel'] = level;
     else delete settings['thinkingLevel'];
-    this.configChanged.emit();
-  }
-
-  setCacheTtl(ttl: ClaudeCacheTtl) {
-    this.config.settings.additionalSettings!['cacheTtl'] = ttl;
     this.configChanged.emit();
   }
 }

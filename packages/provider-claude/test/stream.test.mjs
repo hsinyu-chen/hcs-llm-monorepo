@@ -26,7 +26,7 @@ describe('ClaudeProvider stream', () => {
             { text: 'Hm.', thought: true },
             { text: 'Hel' },
             { text: 'lo' },
-            { usageMetadata: { prompt: 10, candidates: 4, cached: 0, cacheWriteSurcharge: 0 }, finishReason: 'stop' }
+            { usageMetadata: { prompt: 10, candidates: 4, cached: 0 }, finishReason: 'stop' }
         ]);
     });
 
@@ -37,14 +37,9 @@ describe('ClaudeProvider stream', () => {
         assert.deepEqual(chunks.slice(0, events.length), events.map(() => ({})));
     });
 
-    it('counts cached tokens into the prompt and the cost of writing the cache apart', async () => {
-        const usage = {
-            input_tokens: 100, cache_read_input_tokens: 5000, cache_creation_input_tokens: 1400,
-            cache_creation: { ephemeral_5m_input_tokens: 400, ephemeral_1h_input_tokens: 1000 }
-        };
-        respondWith(sse(messageStart(usage), ...text(0, 'Hi'), messageDelta('end_turn', 30)));
-        const { chunks } = await generate();
-        assert.deepEqual(chunks.at(-1).usageMetadata, { prompt: 6500, candidates: 30, cached: 5000, cacheWriteSurcharge: 1100 });
+    it('counts cached tokens into the prompt', async () => {
+        respondWith(sse(messageStart({ input_tokens: 100, cache_read_input_tokens: 5000, cache_creation_input_tokens: 1400 }), ...text(0, 'Hi'), messageDelta('end_turn', 30)));
+        assert.deepEqual((await generate()).chunks.at(-1).usageMetadata, { prompt: 6500, candidates: 30, cached: 5000 });
     });
 
     it('streams the arguments of a call and gives the whole call once the answer has ended', async () => {
@@ -110,15 +105,6 @@ describe('ClaudeProvider stream', () => {
         assert.equal(error.status, 529);
         assert.match(error.message, /^Claude API error \(529\): \{.*"Overloaded for •••"/);
         assert.equal(requests.length, 1);
-    });
-
-    it('does not report an account that forbids browsers as a wrong key', async () => {
-        respondWith(errorAnswer(401, 'authentication_error', 'CORS requests are not allowed for this Organization because of its settings.'));
-        const { error } = await failing();
-        assert.equal(error.status, undefined);
-        assert.match(error.message, /CORS requests are not allowed/);
-        respondWith(errorAnswer(401, 'authentication_error', 'invalid x-api-key'));
-        assert.equal((await failing()).error.status, 401);
     });
 
     it('passes the network error of the browser on', async () => {

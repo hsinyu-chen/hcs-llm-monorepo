@@ -29,8 +29,8 @@ export const toolUse = (index, id, name, ...pieces) => block(index, { type: 'too
 /** A whole answer: its blocks between the start and the stop of a message. */
 export const answer = (stopReason, ...blocks) => sse(messageStart(), ...blocks.flat(), messageDelta(stopReason), { type: 'message_stop' });
 
-export const errorAnswer = (status, type, message, details) => () => new Response(
-    JSON.stringify({ type: 'error', error: { type, message, ...(details ? { details } : {}) }, request_id: 'req_1' }),
+export const errorAnswer = (status, type, message) => () => new Response(
+    JSON.stringify({ type: 'error', error: { type, message }, request_id: 'req_1' }),
     { status, headers: { 'Content-Type': 'application/json' } });
 
 export const requests = [];

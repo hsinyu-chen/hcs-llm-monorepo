@@ -14,11 +14,11 @@ import {
     addToolCallPiece,
     pairToolCallIds,
     parseToolArguments,
-    prepareSchema,
     readSseJson,
     toolCallCapabilities,
     toolResultPayload
 } from '@hcs/llm-core';
+import { strictSchema, withoutAbsentKeys } from './optional-keys.js';
 import {
     apiError,
     authHeaders,
@@ -186,7 +186,16 @@ export class OpenAIProvider implements LLMProvider {
         return probeModels(c.baseUrl, c.apiKey, opts.signal);
     }
 
-    async *generateContentStream(
+    generateContentStream(
+        providerConfig: LLMProviderConfig,
+        contents: LLMContent[],
+        systemInstruction: string,
+        config: LLMGenerateConfig
+    ): AsyncGenerator<LLMStreamChunk> {
+        return withoutAbsentKeys(this.streamChunks(providerConfig, contents, systemInstruction, config), config.tools?.length ? undefined : config.responseSchema);
+    }
+
+    private async *streamChunks(
         providerConfig: LLMProviderConfig,
         contents: LLMContent[],
         systemInstruction: string,
@@ -226,7 +235,7 @@ export class OpenAIProvider implements LLMProvider {
                     json_schema: {
                         name: 'structured_output',
                         strict: true,
-                        schema: prepareSchema(config.responseSchema)
+                        schema: strictSchema(config.responseSchema)
                     }
                 },
             } : {}),

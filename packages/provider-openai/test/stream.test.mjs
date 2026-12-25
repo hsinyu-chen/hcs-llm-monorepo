@@ -25,10 +25,10 @@ function start(contents = USER_HELLO, genConfig = {}) {
     return new OpenAIProvider().generateContentStream({ baseUrl: 'http://openai.test/v1', modelId: 'test-model' }, contents, '', genConfig);
 }
 
-async function generate(streamed, contents) {
+async function generate(streamed, contents, genConfig) {
     events = streamed;
     const chunks = [];
-    for await (const chunk of start(contents)) chunks.push(chunk);
+    for await (const chunk of start(contents, genConfig)) chunks.push(chunk);
     return chunks;
 }
 
@@ -157,5 +157,26 @@ describe('OpenAIProvider history', () => {
             },
             { role: 'tool', tool_call_id: 'call_1_0', content: '{"ok":true}' }
         ]);
+    });
+});
+
+describe('OpenAIProvider optional keys', () => {
+    const text = { type: 'string' };
+    const schema = { type: 'object', properties: { summary: text, mood: text }, required: ['summary'] };
+    const answer = ['{"summary":"x","mo', 'od":nu', 'll}'].map(content => choice({ content }));
+
+    it('gives an answer without the optional keys that came as null', async () => {
+        const chunks = await generate([...answer, finish('stop')], undefined, { responseSchema: schema });
+        assert.equal(chunks.map(c => c.text ?? '').join(''), '{"summary":"x"}');
+        assert.equal(chunks.at(-1).finishReason, 'stop');
+    });
+
+    it('leaves the text alone when every key is required or no schema was sent', async () => {
+        const sent = '{"summary":"x","mood":null}';
+        const tool = { name: 'look', description: '', parameters: { type: 'object', properties: {} } };
+        for (const genConfig of [{}, { responseSchema: { ...schema, required: ['summary', 'mood'] } }, { responseSchema: schema, tools: [tool] }]) {
+            const chunks = await generate(answer, undefined, genConfig);
+            assert.equal(chunks.map(c => c.text ?? '').join(''), sent);
+        }
     });
 });

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    EmptyEnumRestorer, restoreEmptyEnumArgs, restoreEmptyEnums, rewriteEmptyEnums, rewriteToolParameters
+    EmptyEnumRestorer, restoreEmptyEnumArgs, rewriteEmptyEnums, rewriteToolParameters
 } from '../dist/empty-enum.js';
 import { CLASH, EXPECTED, PLAIN_TOOL, RAW, SCHEMA, STAND_IN, TOOL, TOOL_STAND_IN } from './fixtures.mjs';
 
@@ -206,33 +206,6 @@ describe('EmptyEnumRestorer', () => {
         assert.equal(restorer.pendingLength, 2);
         assert.equal(restorer.flush(), String.raw`\"`);
         assert.equal(restorer.pendingLength, 0);
-    });
-});
-
-describe('restoreEmptyEnums', () => {
-    it('passes thought chunks through untouched without disturbing the scan of the text', async () => {
-        const thought = { text: String.raw`{ [ "\"\"`, thought: true };
-        const chunks = await collect(restoreEmptyEnums(fromArray([
-            { text: '{"blank": ' },
-            thought,
-            { text: String.raw`"\"\""}` }
-        ]), restorerFor(SCHEMA)));
-        assert.equal(chunks.length, 3);
-        assert.equal(chunks[1], thought);
-        assert.equal(chunks.filter(c => !c.thought).map(c => c.text).join(''), '{"blank": ""}');
-    });
-
-    it('rethrows an input error without releasing held text', async () => {
-        const boom = new Error('boom');
-        async function* failing() {
-            yield { text: String.raw`{"blank": "\"` };
-            throw boom;
-        }
-        const chunks = [];
-        await assert.rejects(async () => {
-            for await (const chunk of restoreEmptyEnums(failing(), restorerFor(SCHEMA))) chunks.push(chunk);
-        }, err => err === boom);
-        assert.deepEqual(chunks, [{ text: '{"blank": "' }]);
     });
 });
 

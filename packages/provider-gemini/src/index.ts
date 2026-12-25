@@ -21,11 +21,12 @@ import {
     LLMStreamChunk,
     LLMModelDefinition,
     LLMCacheInfo,
+    editText,
     toolCallCapabilities,
     untilAborted,
     withoutThoughtSignatures
 } from '@hcs/llm-core';
-import { EmptyEnumRestorer, restoreEmptyEnumArgs, restoreEmptyEnums, rewriteEmptyEnums, rewriteToolParameters } from './empty-enum.js';
+import { EmptyEnumRestorer, restoreEmptyEnumArgs, rewriteEmptyEnums, rewriteToolParameters } from './empty-enum.js';
 import { probeModels } from './probe.js';
 
 const GEMINI_4_HYDROGEN_ID = 'gemini-4-hydrogen';
@@ -49,6 +50,11 @@ type GeminiSdk = typeof import('./sdk.js');
  */
 function loadSdk(signal?: AbortSignal): Promise<GeminiSdk> {
     return untilAborted(() => import('./sdk.js'), signal);
+}
+
+/** Only the API's `responseJsonSchema` field knows these keywords. It takes an empty enum value as it is. */
+function hasDefinitions(schema: object): boolean {
+    return /"\$(?:defs|ref)":/.test(JSON.stringify(schema));
 }
 
 const PREVIEW_SUFFIX = /-preview(?:-\d{2}-\d{4})?$/;
@@ -358,16 +364,16 @@ export class GeminiProvider implements LLMProvider {
         systemInstruction: string,
         genConfig: LLMGenerateConfig
     ): AsyncGenerator<LLMStreamChunk> {
-        // Gemini rejects an empty enum value, so it is sent as a stand-in and turned back into "" on the way out.
+        // `responseSchema` of the API rejects an empty enum value, so it is sent as a stand-in and turned back into "" on the way out.
         const { responseSchema, tools } = genConfig;
-        const schemaRewrite = responseSchema ? rewriteEmptyEnums(responseSchema) : undefined;
+        const schemaRewrite = responseSchema && !hasDefinitions(responseSchema) ? rewriteEmptyEnums(responseSchema) : undefined;
         const toolsRewrite = tools ? rewriteToolParameters(tools) : undefined;
         let chunks = this.streamChunks(config, contents, systemInstruction, {
             ...genConfig,
-            responseSchema: schemaRewrite?.schema,
+            responseSchema: schemaRewrite?.schema ?? responseSchema,
             tools: toolsRewrite?.tools
         });
-        if (responseSchema && schemaRewrite?.plan) chunks = restoreEmptyEnums(chunks, new EmptyEnumRestorer(responseSchema, schemaRewrite.plan));
+        if (responseSchema && schemaRewrite?.plan) chunks = editText(chunks, new EmptyEnumRestorer(responseSchema, schemaRewrite.plan));
         if (toolsRewrite?.plans.size) chunks = restoreEmptyEnumArgs(chunks, toolsRewrite.plans);
         yield* chunks;
     }
@@ -441,7 +447,7 @@ export class GeminiProvider implements LLMProvider {
         const sdk = await loadSdk(config.signal);
         const lastModelId = this.getModelId(providerConfig);
         const cachedContentName = config.cachedContentName;
-        const responseSchema = config.responseSchema as Schema;
+        const { responseSchema } = config;
 
         const currentModel = (await this.getAvailableModels(providerConfig)).find(m => m.id === lastModelId);
 
@@ -476,7 +482,8 @@ export class GeminiProvider implements LLMProvider {
 
         if (responseSchema) generationConfig.responseMimeType = "application/json";
         if (config.responseMimeType && !responseSchema) generationConfig.responseMimeType = config.responseMimeType;
-        if (responseSchema) generationConfig.responseSchema = responseSchema;
+        if (responseSchema && hasDefinitions(responseSchema)) generationConfig.responseJsonSchema = responseSchema;
+        else if (responseSchema) generationConfig.responseSchema = responseSchema as Schema;
         if (config.toolConfig && !cachedContentName) generationConfig.toolConfig = config.toolConfig;
         if (config.signal) generationConfig.abortSignal = config.signal;
 

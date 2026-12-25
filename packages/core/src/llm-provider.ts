@@ -53,6 +53,10 @@ export interface LLMPart {
 }
 
 export interface LLMGenerateConfig {
+    /**
+     * JSON schema of the answer. A key that is not in `required` can be missing from the answer; an object
+     * without `required` has only such keys. Where they come among the other keys is up to the provider.
+     */
     responseSchema?: object;
     responseMimeType?: string;
     cachedContentName?: string;

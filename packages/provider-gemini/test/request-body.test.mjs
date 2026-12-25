@@ -110,6 +110,26 @@ describe('GeminiProvider empty enum values', () => {
         assert.equal(textOf(chunks), raw);
     });
 
+    it('sends a schema with definitions unchanged in the field that knows them, and does not restore its response', async () => {
+        const text = { type: 'string' };
+        const shade = { type: 'string', enum: ['', 'dark'] };
+        const raw = String.raw`{"shade": "\"\""}`;
+        respond = () => sseResponse(candidateResponse([{ text: raw }], 'STOP'));
+        const schemas = [
+            { $defs: { shade }, type: 'object', properties: { shade: { $ref: '#/$defs/shade' }, name: text }, required: ['shade'] },
+            { $defs: { unused: text }, type: 'object', properties: { shade } },
+            { type: 'object', properties: { shade, inner: { $ref: '#' } } }
+        ];
+        for (const schema of schemas) {
+            bodies = [];
+            const { body, chunks } = await generate({ responseSchema: schema });
+            assert.deepEqual(body.generationConfig.responseJsonSchema, schema);
+            assert.equal('responseSchema' in body.generationConfig, false);
+            assert.equal(body.generationConfig.responseMimeType, 'application/json');
+            assert.equal(textOf(chunks), raw);
+        }
+    });
+
     it('sends the rewritten schema with a cached content name too', async () => {
         const { body } = await generate({ responseSchema: SCHEMA, cachedContentName: 'cachedContents/test' });
         assert.equal(body.cachedContent, 'cachedContents/test');

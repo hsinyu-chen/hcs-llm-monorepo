@@ -117,7 +117,7 @@ describe('OpenAIProvider request body', () => {
     });
 
     it('sends a json_schema response_format for a response schema', async () => {
-        const schema = { type: 'object', properties: { a: { type: 'string', description: 'x' } } };
+        const schema = { type: 'object', properties: { a: { type: 'string', description: 'x' } }, required: ['a'] };
         const { body } = await generate({}, { responseSchema: schema });
         assert.deepEqual(body.response_format, {
             type: 'json_schema',

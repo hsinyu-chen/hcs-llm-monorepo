@@ -143,7 +143,7 @@ describe('LlamaCppProvider request body', () => {
     });
 
     it('sends a json_schema response_format for a response schema', async () => {
-        const schema = { type: 'object', properties: { a: { type: 'string', description: 'x' } } };
+        const schema = { type: 'object', properties: { a: { type: 'string', description: 'x' } }, required: ['a'] };
         const { body } = await generate({}, { responseSchema: schema });
         assert.deepEqual(body.response_format, {
             type: 'json_schema',
@@ -153,6 +153,18 @@ describe('LlamaCppProvider request body', () => {
                 schema: { type: 'object', properties: { a: { type: 'string' } }, additionalProperties: false, required: ['a'] }
             }
         });
+    });
+
+    it('leaves the optional keys, definitions and references of a response schema as they are', async () => {
+        const schema = {
+            $defs: { person: { type: 'object', properties: { place: { type: 'string' } }, required: [], additionalProperties: false } },
+            type: 'object',
+            properties: { summary: { type: 'string' }, pete: { $ref: '#/$defs/person' } },
+            required: ['summary'],
+            additionalProperties: false
+        };
+        const { body } = await generate({}, { responseSchema: schema });
+        assert.deepEqual(body.response_format.json_schema.schema, schema);
     });
 
     it('sends no id_slot to a server with one slot', async () => {

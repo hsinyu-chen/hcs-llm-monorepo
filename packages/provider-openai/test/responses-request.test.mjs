@@ -1,10 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { OpenAIResponsesProvider, resolveOpenAIResponsesReasoning } from '../dist/index.js';
-import { BASE_URL, generate, providerConfig, requests } from './responses-helpers.mjs';
+import { BASE_URL, completed, generate, providerConfig, requests, respondWith, sse, textDelta } from './responses-helpers.mjs';
 
 const TOOL = { name: 'look', description: 'Looks.', parameters: { type: 'object', properties: { at: { type: 'string' } } } };
-const SCHEMA = { type: 'object', properties: { mood: { type: 'string', enum: ['', 'calm'], description: 'x' } } };
+const SCHEMA = { type: 'object', properties: { mood: { type: 'string', enum: ['', 'calm'], description: 'x' } }, required: ['mood'] };
 
 describe('OpenAIResponsesProvider request', () => {
     it('posts to {baseUrl}/responses with the API key', async () => {
@@ -76,9 +76,23 @@ describe('OpenAIResponsesProvider request', () => {
         });
     });
 
-    it('sends no text format when tools are sent too', async () => {
-        const { body } = await generate({ genConfig: { responseSchema: SCHEMA, tools: [TOOL] } });
+    it('asks for optional keys as null and gives an answer without them', async () => {
+        const text = { type: 'string' };
+        respondWith(sse(textDelta('{"mood":null,"sum'), textDelta('mary":"x"}'), completed()));
+        const { body, chunks } = await generate({ genConfig: { responseSchema: { type: 'object', properties: { mood: text, summary: text }, required: ['summary'] } } });
+        assert.deepEqual(body.text.format.schema, {
+            type: 'object', properties: { mood: { anyOf: [text, { type: 'null' }] }, summary: text }, additionalProperties: false, required: ['mood', 'summary']
+        });
+        assert.equal(chunks.filter(c => !c.thought).map(c => c.text ?? '').join(''), '{"summary":"x"}');
+    });
+
+    it('sends no text format when tools are sent too, and leaves the text alone', async () => {
+        const schema = { ...SCHEMA, required: [] };
+        const sent = '{"mood":null}';
+        respondWith(sse(textDelta(sent), completed()));
+        const { body, chunks } = await generate({ genConfig: { responseSchema: schema, tools: [TOOL] } });
         assert.equal('text' in body, false);
+        assert.equal(chunks.filter(c => !c.thought).map(c => c.text ?? '').join(''), sent);
     });
 });
 

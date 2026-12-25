@@ -21,7 +21,8 @@ import {
     probeJson,
     readSseJson,
     toolCallCapabilities,
-    toolResultPayload
+    toolResultPayload,
+    untilAborted
 } from '@hcs/llm-core';
 
 interface PropsShape {
@@ -503,16 +504,13 @@ export class LlamaCppProvider implements LLMProvider {
     ): AsyncGenerator<LLMStreamChunk> {
         const c = extractConfig(providerConfig);
         const baseUrl = c.baseUrl;
-        const props = await this.fetchProps(baseUrl);
+        const props = await untilAborted(() => this.fetchProps(baseUrl), config.signal);
 
         let n_keep = -1;
-        try {
-            if (systemInstruction) {
-                n_keep = await this.countTokens(providerConfig, c.modelId, [
-                    { role: 'system', parts: [{ text: systemInstruction }] }
-                ]);
-            }
-        } catch {}
+        if (systemInstruction) {
+            const system: LLMContent = { role: 'system', parts: [{ text: systemInstruction }] };
+            n_keep = await untilAborted(() => this.countTokens(providerConfig, c.modelId, [system]).catch(() => -1), config.signal);
+        }
 
         const tools = config.tools && config.tools.length > 0
             ? config.tools.map(t => ({
@@ -615,7 +613,7 @@ export class LlamaCppProvider implements LLMProvider {
         config: LLMNextTokenConfig
     ): Promise<LLMTokenCandidate[]> {
         const c = extractConfig(providerConfig);
-        const props = await this.fetchProps(c.baseUrl);
+        const props = await untilAborted(() => this.fetchProps(c.baseUrl), config.signal);
         const requestBody = {
             ...this.chatBody(c, props, systemInstruction, contents),
             max_tokens: 1,

@@ -22,6 +22,7 @@ import {
     LLMModelDefinition,
     LLMCacheInfo,
     toolCallCapabilities,
+    untilAborted,
     withoutThoughtSignatures
 } from '@hcs/llm-core';
 import { EmptyEnumRestorer, restoreEmptyEnumArgs, restoreEmptyEnums, rewriteEmptyEnums, rewriteToolParameters } from './empty-enum.js';
@@ -46,16 +47,8 @@ type GeminiSdk = typeof import('./sdk.js');
  * Loads the SDK, or rejects with the reason of `signal` as soon as it is aborted: the download can take long or hang,
  * and the SDK would still call fetch with an aborted signal.
  */
-async function loadSdk(signal?: AbortSignal): Promise<GeminiSdk> {
-    signal?.throwIfAborted();
-    let onAbort = () => {};
-    const aborted = new Promise<never>((_, reject) => { onAbort = () => reject(signal?.reason); });
-    signal?.addEventListener('abort', onAbort);
-    try {
-        return await Promise.race([import('./sdk.js'), aborted]);
-    } finally {
-        signal?.removeEventListener('abort', onAbort);
-    }
+function loadSdk(signal?: AbortSignal): Promise<GeminiSdk> {
+    return untilAborted(() => import('./sdk.js'), signal);
 }
 
 const PREVIEW_SUFFIX = /-preview(?:-\d{2}-\d{4})?$/;

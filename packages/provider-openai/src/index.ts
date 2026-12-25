@@ -36,6 +36,9 @@ export const OPENAI_DEFAULT_REASONING_EFFORT = 'low';
 /** This provider assumes no address: a key meant for another service must not go to OpenAI. */
 const NO_BASE_URL = `The OpenAI-compatible provider needs a base URL, for example ${OPENAI_BASE_URL}`;
 
+/** OpenAI's own API and its regional addresses: newer models there reject `max_tokens`, while many compatible servers know no other name. */
+const OPENAI_API = /^https?:\/\/(?:[a-z]{2}\.)?api\.openai\.com(?:[:/]|$)/i;
+
 const GPT_4O_ID = 'gpt-4o';
 
 export const DEFAULT_OPENAI_MODEL_ID = GPT_4O_ID;
@@ -226,7 +229,7 @@ export class OpenAIProvider implements LLMProvider {
             ...(c.temperature != null ? { temperature: c.temperature } : {}),
             ...(c.frequencyPenalty != null ? { frequency_penalty: c.frequencyPenalty } : {}),
             ...(c.presencePenalty != null ? { presence_penalty: c.presencePenalty } : {}),
-            ...(c.maxOutputTokens != null ? { max_tokens: c.maxOutputTokens } : {}),
+            ...(c.maxOutputTokens != null ? { [OPENAI_API.test(baseUrl) ? 'max_completion_tokens' : 'max_tokens']: c.maxOutputTokens } : {}),
             ...(tools ? { tools } : {}),
             ...(config.toolConfig ? { tool_choice: config.toolConfig } : {}),
             ...(config.responseSchema && !tools ? {

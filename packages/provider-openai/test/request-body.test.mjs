@@ -98,6 +98,19 @@ describe('OpenAIProvider request body', () => {
         }
     });
 
+    it('names the output cap max_completion_tokens for the API of OpenAI only', async () => {
+        const capOf = async baseUrl => {
+            const { max_tokens, max_completion_tokens } = (await generate({}, {}, { baseUrl, maxOutputTokens: 256 })).body;
+            return { max_tokens, max_completion_tokens };
+        };
+        for (const baseUrl of ['https://api.openai.com/v1', 'https://API.openai.com/v1/', 'https://eu.api.openai.com/v1', 'https://api.openai.com:443/v1', 'https://api.openai.com']) {
+            assert.deepEqual(await capOf(baseUrl), { max_tokens: undefined, max_completion_tokens: 256 }, baseUrl);
+        }
+        for (const baseUrl of ['http://localhost:8000/v1', 'https://api.openai.com.example.com/v1', 'https://proxy.example.com/api.openai.com/v1', 'https://my-api.openai.com/v1', '/openai/v1']) {
+            assert.deepEqual(await capOf(baseUrl), { max_tokens: 256, max_completion_tokens: undefined }, baseUrl);
+        }
+    });
+
     it('sends chat_template_kwargs at the top level when useChatTemplateKwargs is on', async () => {
         const { body } = await generate({ useChatTemplateKwargs: true, enableThinking: true, reasoningEffort: 'high' });
         assert.deepEqual(body.chat_template_kwargs, { enable_thinking: true, reasoning_effort: 'high' });

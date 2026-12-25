@@ -52,6 +52,7 @@ OpenAI
 - The existing `'openai'` provider is shown as `OpenAI-compatible (Chat Completions)`. Its presets are `gpt-4o` and `gpt-4o-mini`; `DEFAULT_OPENAI_MODEL_ID` and `OPENAI_MODEL_PRESETS` are exported. A config that stores a removed preset is shown as a `Custom:` entry with the prices it holds.
 - The settings dropdown lists only registered providers, plus a disabled entry for a stored provider that is not registered.
 - The form of the OpenAI-compatible provider has a button that lists the server's models (`probe`) and a menu to pick one from. It sends nothing until the button is pressed. The placeholder of the base URL no longer looks like a default address.
+- For a base URL of OpenAI's own API (`api.openai.com` and its regional addresses), the OpenAI-compatible provider sends the output cap as `max_completion_tokens`: its newer models answer 400 to `max_tokens`. Every other address still gets `max_tokens`.
 - `probe` reports a key with a character that no request can carry as `unauthorized`, without a `status` and without sending anything, instead of as `unreachable` with an error text that could contain the key.
 
 - A refusal that the Responses API reports is thrown as an `LLMRefusalError` of `@hcs/llm-core`; the text is the same.

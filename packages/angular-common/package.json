@@ -4,6 +4,7 @@
   "description": "Common Angular utilities for HCS LLM Providers",
   "peerDependencies": {
     "@angular/core": ">=16.0.0",
+    "@angular/forms": ">=16.0.0",
     "@hcs/llm-core": "1.0.0"
   },
   "scripts": {

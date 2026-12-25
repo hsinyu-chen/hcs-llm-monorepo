@@ -1,6 +1,6 @@
 import { Component, inject, output, computed, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS } from '@hcs/llm-angular-common';
+import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS, LLMPriceFieldsComponent } from '@hcs/llm-angular-common';
 import {
   DEFAULT_OPENAI_RESPONSES_MODEL_ID,
   OPENAI_REASONING_EFFORTS,
@@ -13,7 +13,7 @@ import {
 @Component({
   selector: 'hcs-openai-responses-config',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, LLMPriceFieldsComponent],
   template: `
     <div class="provider-fields">
       <div class="form-group">
@@ -49,26 +49,12 @@ import {
 
       <div class="form-group">
         <label for="responsesKey">API Key:</label>
-        <input id="responsesKey" type="password" [(ngModel)]="config.settings.apiKey"
+        <input id="responsesKey" type="password" autocomplete="new-password" [(ngModel)]="config.settings.apiKey"
                placeholder="sk-..." (ngModelChange)="configChanged.emit()">
       </div>
 
       @if (!preset()) {
-        <div class="advanced-divider">{{ i18n().settings.modelPricingTitle }}</div>
-        <div class="form-grid columns-3">
-            <div class="form-group-vertical">
-                <label for="responsesInputPrice">{{ i18n().settings.customInputPrice }}</label>
-                <input id="responsesInputPrice" type="number" step="0.01" [(ngModel)]="config.settings.inputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
-            </div>
-            <div class="form-group-vertical">
-                <label for="responsesCacheInputPrice">{{ i18n().settings.customCachePrice }}</label>
-                <input id="responsesCacheInputPrice" type="number" step="0.01" [(ngModel)]="config.settings.cacheInputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
-            </div>
-            <div class="form-group-vertical">
-                <label for="responsesOutputPrice">{{ i18n().settings.customOutputPrice }}</label>
-                <input id="responsesOutputPrice" type="number" step="0.01" [(ngModel)]="config.settings.outputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
-            </div>
-        </div>
+        <hcs-llm-price-fields (configChanged)="configChanged.emit()" />
       }
 
       <div class="advanced-divider">SAMPLING</div>

@@ -69,7 +69,7 @@
 
             @if (showRateLimits()) {
             <div class="rate-limit-settings">
-                <h4>{{ i18n().settings.rateLimitTitle }}</h4>
+                <h3>{{ i18n().settings.rateLimitTitle }}</h3>
                 <div class="form-grid columns-2">
                     <div class="form-group-vertical">
                         <label for="maxConcurrent">{{ i18n().settings.maxConcurrentRequests }}</label>
@@ -89,7 +89,7 @@
 
             @if (modelPricing()) {
             <div class="pricing-estimation">
-                <h4 class="estimation-title">{{ i18n().settings.modelPricingTitle }}</h4>
+                <h3 class="estimation-title">{{ i18n().settings.modelPricingTitle }}</h3>
                 <div class="estimation-grid">
                     <div class="est-item">
                         <span class="est-label">{{ i18n().settings.modelInput }} ({{ modelPricing()!.estInput / 1000 }}K)</span>

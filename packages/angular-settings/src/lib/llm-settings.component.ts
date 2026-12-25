@@ -22,7 +22,8 @@ import {
     DEFAULT_LLM_TRANSLATIONS,
     LLM_STORAGE_TOKEN,
     LLM_CONFIG_DATA,
-    LLM_CONFIRM
+    LLM_CONFIRM,
+    LLM_SHOW_PRICING
 } from '@hcs/llm-angular-common';
 
 interface TestStatus {
@@ -110,7 +111,10 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
         if (!component) return null;
 
         const portalInjector = Injector.create({
-            providers: [{ provide: LLM_CONFIG_DATA, useValue: config }],
+            providers: [
+                { provide: LLM_CONFIG_DATA, useValue: config },
+                { provide: LLM_SHOW_PRICING, useValue: this.showPricing }
+            ],
             parent: this.injector
         });
 

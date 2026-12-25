@@ -1,15 +1,20 @@
-import { Component, inject, output, computed } from '@angular/core';
+import { Component, DestroyRef, inject, output, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS } from '@hcs/llm-angular-common';
-import { DEFAULT_OPENAI_MODEL_ID, OPENAI_DEFAULT_REASONING_EFFORT, OPENAI_MODEL_PRESETS } from '@hcs/llm-provider-openai';
+import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS, LLMPriceFieldsComponent } from '@hcs/llm-angular-common';
+import { DEFAULT_OPENAI_MODEL_ID, OPENAI_DEFAULT_REASONING_EFFORT, OPENAI_MODEL_PRESETS, OpenAIProvider } from '@hcs/llm-provider-openai';
 
 export * from './responses-config.js';
 
 @Component({
   selector: 'hcs-openai-config',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, LLMPriceFieldsComponent],
+  styles: [`
+    .model-field { min-width: 0; }
+    .list-status { font-size: 0.8rem; color: #8b949e; }
+    .list-status.error { color: #ff6b6b; }
+  `],
   template: `
     <div class="provider-fields">
       <div class="form-group">
@@ -25,37 +30,43 @@ export * from './responses-config.js';
       <div class="form-group">
         <label for="openaiUrl">Base URL:</label>
         <input id="openaiUrl" type="text" [(ngModel)]="config.settings.baseUrl" 
-               placeholder="https://api.openai.com/v1" (ngModelChange)="configChanged.emit()">
+               placeholder="https://api.example.com/v1" (ngModelChange)="dropServerModels(); configChanged.emit()">
       </div>
 
       <div class="form-group">
         <label for="openaiKey">API Key:</label>
-        <input id="openaiKey" type="password" [(ngModel)]="config.settings.apiKey" 
-               placeholder="sk-..." (ngModelChange)="configChanged.emit()">
+        <input id="openaiKey" type="password" autocomplete="new-password" [(ngModel)]="config.settings.apiKey" 
+               placeholder="sk-..." (ngModelChange)="dropServerModels(); configChanged.emit()">
       </div>
 
       <div class="form-group">
         <label for="openaiModel">Model ID:</label>
-        <input id="openaiModel" type="text" [(ngModel)]="config.settings.modelId" 
-               [placeholder]="defaultModelId" (ngModelChange)="configChanged.emit()">
+        <div class="model-field">
+          <div class="input-with-action">
+            <input id="openaiModel" type="text" [(ngModel)]="config.settings.modelId" 
+                   [placeholder]="defaultModelId" (ngModelChange)="configChanged.emit()">
+            <button class="refresh-btn" (click)="listServerModels()" [disabled]="isListing()" title="List the server's models" aria-label="List the server's models">
+              {{ isListing() ? '...' : '🔄' }}
+            </button>
+          </div>
+          <!-- Always rendered: screen readers announce only text added to an existing live region. -->
+          <div role="status" class="list-status" [class.error]="listError()">{{ listError() || listSummary() }}</div>
+        </div>
       </div>
 
-      <div class="advanced-divider">{{ i18n().settings.modelPricingTitle }}</div>
+      @if (serverModels()?.length) {
+        <div class="form-group">
+          <label for="openaiServerModels">Server Models:</label>
+          <select id="openaiServerModels" [ngModel]="listedModelId()" (ngModelChange)="useServerModel($event)">
+            <option value="" disabled>-- Choose Model --</option>
+            @for (id of serverModels(); track $index) {
+              <option [value]="id">{{ id }}</option>
+            }
+          </select>
+        </div>
+      }
 
-      <div class="form-grid columns-3">
-          <div class="form-group-vertical">
-              <label for="openaiInputPrice">{{ i18n().settings.modelInput }} (1M)</label>
-              <input id="openaiInputPrice" type="number" step="0.01" [(ngModel)]="config.settings.inputPrice" (ngModelChange)="configChanged.emit()">
-          </div>
-          <div class="form-group-vertical">
-              <label for="openaiCacheInputPrice">{{ i18n().settings.modelCached }} (1M)</label>
-              <input id="openaiCacheInputPrice" type="number" step="0.01" [(ngModel)]="config.settings.cacheInputPrice" (ngModelChange)="configChanged.emit()">
-          </div>
-          <div class="form-group-vertical">
-              <label for="openaiOutputPrice">{{ i18n().settings.modelOutput }} (1M)</label>
-              <input id="openaiOutputPrice" type="number" step="0.01" [(ngModel)]="config.settings.outputPrice" (ngModelChange)="configChanged.emit()">
-          </div>
-      </div>
+      <hcs-llm-price-fields (configChanged)="configChanged.emit()" />
 
       <div class="advanced-divider">Sampling & Reasoning</div>
       
@@ -122,10 +133,61 @@ export class OpenAIConfigComponent {
   readonly defaultModelId = DEFAULT_OPENAI_MODEL_ID;
   readonly presets = OPENAI_MODEL_PRESETS;
 
+  private provider = new OpenAIProvider();
+  private listing?: AbortController;
+  isListing = signal(false);
+  listError = signal('');
+  /** The ids the server listed for the current address and key; null before the first answer. */
+  serverModels = signal<readonly string[] | null>(null);
+  listSummary = computed(() => {
+    const models = this.serverModels();
+    return models && `Models on this server: ${models.length}`;
+  });
+
   constructor() {
     if (!this.config.settings.additionalSettings) {
       this.config.settings.additionalSettings = {};
     }
+    inject(DestroyRef).onDestroy(() => this.listing?.abort());
+  }
+
+  async listServerModels() {
+    this.dropServerModels();
+    const listing = this.listing = new AbortController();
+    this.isListing.set(true);
+    try {
+      const result = await this.provider.probe(this.config.settings, { signal: listing.signal });
+      if (result.ok) {
+        this.serverModels.set(result.models.map(m => m.id));
+      } else {
+        const msg = String(result.message ?? result.status ?? result.reason);
+        this.listError.set(this.i18n().settings.testError.replace('{{msg}}', () => msg));
+      }
+    } catch (e) {
+      if (!listing.signal.aborted) throw e;
+    } finally {
+      // After an abort the state belongs to whatever aborted it, such as the next listing.
+      if (!listing.signal.aborted) this.isListing.set(false);
+    }
+  }
+
+  /** The list belongs to the address and key it was read with. */
+  dropServerModels() {
+    this.listing?.abort();
+    this.isListing.set(false);
+    this.listError.set('');
+    this.serverModels.set(null);
+  }
+
+  /** Read on every check, since the form writes the profile's settings in place. */
+  listedModelId(): string {
+    const id = this.config.settings.modelId;
+    return id && this.serverModels()?.includes(id) ? id : '';
+  }
+
+  useServerModel(id: string) {
+    this.config.settings.modelId = id;
+    this.configChanged.emit();
   }
 
   applyPreset(event: any) {

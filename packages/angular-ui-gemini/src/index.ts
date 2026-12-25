@@ -1,18 +1,18 @@
 import { Component, inject, computed, signal, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS } from '@hcs/llm-angular-common';
+import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS, LLMPriceFieldsComponent } from '@hcs/llm-angular-common';
 import { GeminiProvider } from '@hcs/llm-provider-gemini';
 
 @Component({
   selector: 'hcs-gemini-config',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, LLMPriceFieldsComponent],
   template: `
     <div class="provider-fields">
       <div class="form-group">
         <label for="geminiKey">Gemini API Key:</label>
-        <input id="geminiKey" type="password" [(ngModel)]="config.settings.apiKey" placeholder="AIza..." (ngModelChange)="configChanged.emit()">
+        <input id="geminiKey" type="password" autocomplete="new-password" [(ngModel)]="config.settings.apiKey" placeholder="AIza..." (ngModelChange)="configChanged.emit()">
       </div>
 
       <div class="form-group">
@@ -46,21 +46,7 @@ import { GeminiProvider } from '@hcs/llm-provider-gemini';
         </div>
       }
 
-      <div class="advanced-divider">{{ i18n().settings.modelPricingTitle }}</div>
-      <div class="form-grid columns-3">
-          <div class="form-group-vertical">
-              <label for="geminiInputPrice">{{ i18n().settings.customInputPrice }}</label>
-              <input id="geminiInputPrice" type="number" step="0.01" [(ngModel)]="config.settings.inputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
-          </div>
-          <div class="form-group-vertical">
-              <label for="geminiCacheInputPrice">{{ i18n().settings.customCachePrice }}</label>
-              <input id="geminiCacheInputPrice" type="number" step="0.01" [(ngModel)]="config.settings.cacheInputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
-          </div>
-          <div class="form-group-vertical">
-              <label for="geminiOutputPrice">{{ i18n().settings.customOutputPrice }}</label>
-              <input id="geminiOutputPrice" type="number" step="0.01" [(ngModel)]="config.settings.outputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
-          </div>
-      </div>
+      <hcs-llm-price-fields (configChanged)="configChanged.emit()" />
 
       <div class="advanced-divider">SAMPLING</div>
       

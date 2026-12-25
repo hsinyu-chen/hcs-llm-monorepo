@@ -17,12 +17,15 @@
     max-width: 600px;
     max-height: 90vh;
     background: #1e1e1e;
+    color: #ccc; // Text without a colour of its own must not take the host page's, which can be dark.
     border-radius: 12px;
     border: 1px solid #333;
     display: flex;
     flex-direction: column;
     overflow: hidden;
     box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+
+    ::ng-deep input::placeholder { color: #999; opacity: 1; }
 }
 
 .settings-header {
@@ -152,7 +155,7 @@
     margin-top: 24px;
     padding-top: 16px;
     border-top: 1px dashed #333;
-    h4 { margin: 0 0 12px 0; color: #888; font-size: 0.9rem; }
+    h3 { margin: 0 0 12px 0; color: #888; font-size: 0.9rem; }
 }
 
 .pricing-estimation {
@@ -165,7 +168,7 @@
     .estimation-title {
         margin: 0 0 12px 0;
         font-size: 0.85rem;
-        color: #007bff;
+        color: #58a6ff;
         text-transform: uppercase;
         letter-spacing: 0.5px;
     }
@@ -180,7 +183,7 @@
             display: flex;
             flex-direction: column;
             gap: 4px;
-            .est-label { font-size: 0.75rem; color: #777; }
+            .est-label { font-size: 0.75rem; color: #999; }
             .est-value { font-size: 0.9rem; color: #ddd; font-family: monospace; }
         }
 
@@ -199,7 +202,7 @@
 
     .est-disclaimer {
         font-size: 0.7rem;
-        color: #555;
+        color: #999;
         font-style: italic;
     }
 }
@@ -312,7 +315,7 @@
 .status-text {
     font-size: 0.9rem;
     &.success { color: #28a745; }
-    &.error { color: #dc3545; }
+    &.error { color: #ff6b6b; }
 }
 
 .test-response-block {
@@ -326,7 +329,7 @@
 
     .response-label {
         font-size: 0.75rem;
-        color: #666;
+        color: #999;
         display: block;
         margin-bottom: 4px;
     }
@@ -353,8 +356,8 @@
     transition: background 0.2s;
 }
 
-.primary-btn { background: #007bff; color: white; &:hover { background: #0056b3; } }
+.primary-btn { background: #0069d9; color: white; &:hover { background: #0056b3; } }
 .secondary-btn { background: #444; color: white; &:hover { background: #555; } }
 .danger-btn { background: #dc3545; color: white; &:hover { background: #a71d2a; } }
 
-.empty-msg { color: #666; text-align: center; padding: 40px 0; }
+.empty-msg { color: #999; text-align: center; padding: 40px 0; }

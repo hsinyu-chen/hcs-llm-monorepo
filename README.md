@@ -50,6 +50,7 @@ OpenAI
 - **New provider: `OpenAIResponsesProvider`** (`providerName: 'openai-responses'`, settings component `OpenAIResponsesConfigComponent` under `settingsComponentId` `'openai-responses-settings'`), on the OpenAI Responses API. It needs an API key and keeps reasoning across tool calls. Use it for models on api.openai.com from GPT-5.4 onward, which cannot combine tools and reasoning on Chat Completions. Register it the same way as the other providers.
 - The existing `'openai'` provider is shown as `OpenAI-compatible (Chat Completions)`. Its presets are `gpt-4o` and `gpt-4o-mini`; `DEFAULT_OPENAI_MODEL_ID` and `OPENAI_MODEL_PRESETS` are exported. A config that stores a removed preset is shown as a `Custom:` entry with the prices it holds.
 - The settings dropdown lists only registered providers, plus a disabled entry for a stored provider that is not registered.
+- The form of the OpenAI-compatible provider has a button that lists the server's models (`probe`) and a menu to pick one from. It sends nothing until the button is pressed. The placeholder of the base URL no longer looks like a default address.
 - `probe` reports a key with a character that no request can carry as `unauthorized`, without a `status` and without sending anything, instead of as `unreachable` with an error text that could contain the key.
 
 Tool calls
@@ -78,6 +79,12 @@ llama.cpp
 - `LLMProvider.getNextTokenCandidates` (optional) returns the most likely first tokens of an answer with their log probabilities, in one request that generates one token. Use it to let a model choose among short labels and read how sure it is. Only the llama.cpp provider has it: check for the method, since there is no capability flag, and a class that wraps a provider has to pass it on. It rejects when the server returns no probabilities. The probabilities are those before sampling settings apply; the snapshot fields of `LLMGenerateConfig` work the same here. With thinking on, the first token can belong to the thinking.
 - `LLMGenerateConfig.cacheLane` gives a side line of prompts its own snapshot file on the server, in the same size class as the chat's file; llama-server has no API to delete it. `LLMGenerateConfig.cachedContentReadOnly` uses a snapshot without writing back to it; only for a request that continues that snapshot's conversation, otherwise the next generation of that snapshot skips its restore and recomputes past the point where they differ.
 
+Settings editor
+
+- `showPricing` set to `false` hides the price fields of the provider forms too, not only the estimate. The fields are one component, `LLMPriceFieldsComponent` (`hcs-llm-price-fields`) of `@hcs/llm-angular-common`, which now needs `@angular/forms`. The form of a provider of your own can include it, or read the `LLM_SHOW_PRICING` token. The inputs have the ids `llmInputPrice`, `llmCacheInputPrice` and `llmOutputPrice` in every form.
+- The editor sets its own text colour, so labels no longer take the colour of the host page. Texts, placeholders and the primary button that were below a contrast of 4.5:1 are above it.
+- The key fields carry `autocomplete="new-password"`, so a browser does not fill in a saved password. It can still offer to save or generate one.
+
 ## Module Structure
 
 ### Core (Logic Layer)
@@ -87,7 +94,7 @@ llama.cpp
 - `@hcs/llm-provider-llama-cpp`: Logic for Llama.cpp server integration.
 
 ### Angular (UI Layer)
-- `@hcs/llm-angular-common`: Shared tokens for translations and portals.
+- `@hcs/llm-angular-common`: Shared tokens for translations and portals, and the price fields of the provider forms.
 - `@hcs/llm-angular-settings`: The primary settings orchestrator component.
 - `@hcs/llm-angular-ui-*`: Specific configuration UI fragments for each provider.
 

@@ -1,13 +1,13 @@
 import { Component, inject, output, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS } from '@hcs/llm-angular-common';
+import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS, LLMPriceFieldsComponent } from '@hcs/llm-angular-common';
 import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort } from '@hcs/llm-provider-llama-cpp';
 
 @Component({
   selector: 'hcs-llama-config',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, LLMPriceFieldsComponent],
   styles: [`
     .provider-fields { position: relative; }
     .refresh-mask {
@@ -48,21 +48,7 @@ import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort 
                placeholder="local-model" (ngModelChange)="configChanged.emit()">
       </div>
 
-      <div class="advanced-divider">{{ i18n().settings.modelPricingTitle }}</div>
-      <div class="form-grid columns-3">
-          <div class="form-group-vertical">
-              <label for="llamaInputPrice">{{ i18n().settings.customInputPrice }}</label>
-              <input id="llamaInputPrice" type="number" step="0.01" [(ngModel)]="config.settings.inputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
-          </div>
-          <div class="form-group-vertical">
-              <label for="llamaCacheInputPrice">{{ i18n().settings.customCachePrice }}</label>
-              <input id="llamaCacheInputPrice" type="number" step="0.01" [(ngModel)]="config.settings.cacheInputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
-          </div>
-          <div class="form-group-vertical">
-              <label for="llamaOutputPrice">{{ i18n().settings.customOutputPrice }}</label>
-              <input id="llamaOutputPrice" type="number" step="0.01" [(ngModel)]="config.settings.outputPrice" (ngModelChange)="configChanged.emit()" placeholder="0.00">
-          </div>
-      </div>
+      <hcs-llm-price-fields (configChanged)="configChanged.emit()" />
 
       <div class="advanced-divider">SAMPLING & PENALTIES</div>
       

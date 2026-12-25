@@ -200,9 +200,14 @@ describe('OpenAIResponsesProvider configuration and capabilities', () => {
         assert.equal(provider.settingsComponentId, 'openai-responses-settings');
     });
 
-    it('estimates tokens at four characters each', async () => {
-        const tokens = await new OpenAIResponsesProvider().countTokens({}, 'gpt-6.2-sol', [{ role: 'user', parts: [{ text: 'x'.repeat(9) }] }]);
-        assert.equal(tokens, 3);
+    it('estimates a token for each CJK character and for every four others, tool calls and results included', async () => {
+        const estimate = (...parts) => new OpenAIResponsesProvider().countTokens({}, 'gpt-6.2-sol', [{ role: 'user', parts }]);
+        assert.equal(await estimate({ text: 'x'.repeat(9) }), 3);
+        assert.equal(await estimate({ text: '燈塔、かぎ，열쇠！' }), 9);
+        assert.equal(await estimate({ text: 'ラーメン・' }), 5);
+        assert.equal(await estimate({ text: 'маяк' }), 1);
+        assert.equal(await estimate({ functionCall: { name: 'look', args: { at: '門' } } }), 5);
+        assert.equal(await estimate({ functionResponse: { name: 'look', response: { seen: 'x'.repeat(29) } } }), 10);
     });
 
     it('probes {baseUrl}/models with the API key', async () => {

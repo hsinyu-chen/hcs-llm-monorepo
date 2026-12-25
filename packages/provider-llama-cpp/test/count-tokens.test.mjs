@@ -46,6 +46,15 @@ describe('LlamaCppProvider countTokens', () => {
         assert.deepEqual(requests, []);
     });
 
+    it('counts tool calls and tool results', async () => {
+        const contents = [
+            { role: 'model', parts: [{ functionCall: { name: 'look', args: { at: 'door' } } }] },
+            { role: 'user', parts: [{ functionResponse: { name: 'look', response: { seen: 'a key' } } }] }
+        ];
+        assert.equal(await new LlamaCppProvider().countTokens(CONFIG, 'test-model', contents), 3);
+        assert.deepEqual(requests, ['look {"at":"door"}\n{"seen":"a key"}']);
+    });
+
     it('rejects, and leaves no second rejection behind, when the request fails', async () => {
         respond = () => { throw new TypeError('Failed to fetch'); };
         await assert.rejects(count(), /Failed to fetch/);

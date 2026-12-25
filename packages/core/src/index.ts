@@ -14,4 +14,5 @@ export * from './tool-call-capabilities.js';
 export * from './tool-call-ids.js';
 export * from './tool-call-payloads.js';
 export * from './tool-call-stream.js';
+export * from './countable-text.js';
 export * from './thought-signatures.js';

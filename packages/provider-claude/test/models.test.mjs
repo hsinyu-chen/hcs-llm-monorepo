@@ -62,12 +62,12 @@ describe('ClaudeProvider probe', () => {
 });
 
 describe('ClaudeProvider countTokens', () => {
-    it('counts the text of all messages as one', async () => {
+    it('counts the texts, tool calls and tool results of all messages as one text', async () => {
         respondWith(json({ input_tokens: 42 }));
-        const contents = [{ role: 'model', parts: [{ text: 'One' }, { functionCall: { name: 'look', args: {} } }] }, { role: 'user', parts: [{ text: 'Two' }] }];
+        const contents = [{ role: 'model', parts: [{ text: 'One' }, { functionCall: { name: 'look', args: {} } }] }, { role: 'user', parts: [{ functionResponse: { name: 'look', response: { seen: 'door' } } }, { text: 'Two' }] }];
         assert.equal(await provider.countTokens(providerConfig(), 'claude-opus-5-6', contents), 42);
         assert.equal(requests[0].url, `${BASE_URL}/v1/messages/count_tokens`);
-        assert.deepEqual(requests[0].body, { model: 'claude-opus-5-6', messages: [{ role: 'user', content: 'One\n\nTwo' }] });
+        assert.deepEqual(requests[0].body, { model: 'claude-opus-5-6', messages: [{ role: 'user', content: 'One\nlook {}\n{"seen":"door"}\nTwo' }] });
     });
 
     it('answers 0 for no text without a request, and rejects with the code of an error', async () => {

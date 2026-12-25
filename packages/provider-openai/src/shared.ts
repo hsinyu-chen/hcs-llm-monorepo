@@ -1,4 +1,4 @@
-import { LLMContent, LLMHttpError, LLMProbeResult, probeJson, withoutKey } from '@hcs/llm-core';
+import { countableText, LLMContent, LLMHttpError, LLMProbeResult, probeJson, withoutKey } from '@hcs/llm-core';
 
 export const OPENAI_BASE_URL = 'https://api.openai.com/v1';
 
@@ -38,8 +38,11 @@ async function requestModels(baseUrl: string, apiKey: string, signal?: AbortSign
     };
 }
 
-/** Roughly four characters per token. */
+const CJK = /[\p{Script=Han}\p{Script=Hangul}\u3000-\u30FF\uFF00-\uFFEF]/gu;
+
+/** Roughly one token for each Chinese, Japanese or Korean character, and one for every four characters of other text. */
 export function estimateTokens(contents: LLMContent[]): number {
-    const text = contents.flatMap(c => c.parts).map(p => p.text || '').join('\n');
-    return Math.ceil(text.length / 4);
+    const text = countableText(contents);
+    const others = text.replace(CJK, '').length;
+    return Math.ceil(text.length - others + others / 4);
 }

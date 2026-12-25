@@ -17,6 +17,7 @@ import {
     ChatCompletionChunk,
     StreamedToolCall,
     addToolCallPiece,
+    countableText,
     pairToolCallIds,
     parseToolArguments,
     prepareSchema,
@@ -745,7 +746,7 @@ export class LlamaCppProvider implements LLMProvider {
 
     async countTokens(providerConfig: LLMProviderConfig, _modelId: string, contents: LLMContent[]): Promise<number> {
         const baseUrl = extractConfig(providerConfig).baseUrl;
-        const text = contents.flatMap(c => c.parts).map(p => p.text || '').join('\n');
+        const text = countableText(contents);
         if (!text) return 0;
 
         let burst = LlamaCppProvider.countTokenBursts.get(baseUrl);

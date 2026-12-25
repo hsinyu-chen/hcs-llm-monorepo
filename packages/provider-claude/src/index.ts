@@ -2,6 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { MessageCreateParamsStreaming, RawMessageStreamEvent, Tool, ToolChoice } from '@anthropic-ai/sdk/resources/messages';
 import {
     blankToUndefined,
+    countableText,
     LLMContent,
     LLMGenerateConfig,
     LLMHttpError,
@@ -201,9 +202,9 @@ export class ClaudeProvider implements LLMProvider {
         return probeModels(normalizeBaseUrl(config.baseUrl), this.apiKey(config), opts.signal);
     }
 
-    /** Counts the text only: a history that stops at a tool call is not a request the API would count. */
+    /** Counts the contents as one text: a history that stops at a tool call is not a request the API would count. */
     async countTokens(config: LLMProviderConfig, modelId: string, contents: LLMContent[]): Promise<number> {
-        const text = contents.flatMap(c => c.parts).map(p => p.text ?? '').join('\n');
+        const text = countableText(contents);
         if (!text.trim()) return 0;
         const { sdk, client } = await this.connect(config);
         try {

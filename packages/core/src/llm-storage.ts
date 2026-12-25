@@ -105,26 +105,23 @@ export class BrowserIndexedDBStorage implements ILLMStorage {
     }
 
     async save(config: LLMConfig): Promise<void> {
-        const store = await this.getStore('readwrite');
-        return new Promise((resolve, reject) => {
-            const request = store.put(config);
-            request.onsuccess = async () => {
-                await this.notifyListeners();
-                resolve();
-            };
-            request.onerror = () => reject(request.error);
-        });
+        await this.write(store => store.put(config));
     }
 
     async delete(id: string): Promise<void> {
+        await this.write(store => store.delete(id));
+    }
+
+    /** Resolves once the change is stored and the listeners have the new list. */
+    private async write(request: (store: IDBObjectStore) => void): Promise<void> {
         const store = await this.getStore('readwrite');
-        return new Promise((resolve, reject) => {
-            const request = store.delete(id);
-            request.onsuccess = async () => {
-                await this.notifyListeners();
-                resolve();
-            };
-            request.onerror = () => reject(request.error);
+        await new Promise<void>((resolve, reject) => {
+            const { transaction } = store;
+            transaction.oncomplete = () => resolve();
+            // A failed request aborts the transaction as well.
+            transaction.onabort = () => reject(transaction.error);
+            request(store);
         });
+        await this.notifyListeners();
     }
 }

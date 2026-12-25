@@ -81,11 +81,17 @@ llama.cpp
 - `LLMProvider.getNextTokenCandidates` (optional) returns the most likely first tokens of an answer with their log probabilities, in one request that generates one token. Use it to let a model choose among short labels and read how sure it is. Only the llama.cpp provider has it: check for the method, since there is no capability flag, and a class that wraps a provider has to pass it on. It rejects when the server returns no probabilities. The probabilities are those before sampling settings apply; the snapshot fields of `LLMGenerateConfig` work the same here. With thinking on, the first token can belong to the thinking.
 - `LLMGenerateConfig.cacheLane` gives a side line of prompts its own snapshot file on the server, in the same size class as the chat's file; llama-server has no API to delete it. `LLMGenerateConfig.cachedContentReadOnly` uses a snapshot without writing back to it; only for a request that continues that snapshot's conversation, otherwise the next generation of that snapshot skips its restore and recomputes past the point where they differ.
 
+Storage
+
+- `save` and `delete` of `BrowserIndexedDBStorage` resolve once the change is committed, and reject when the commit or the reading of the new list for the listeners fails. They resolved with nothing stored when the commit failed, and never settled when that reading failed.
+
 Settings editor
 
 - `showPricing` set to `false` hides the price fields of the provider forms too, not only the estimate. The fields are one component, `LLMPriceFieldsComponent` (`hcs-llm-price-fields`) of `@hcs/llm-angular-common`, which now needs `@angular/forms`. The form of a provider of your own can include it, or read the `LLM_SHOW_PRICING` token. The inputs have the ids `llmInputPrice`, `llmCacheInputPrice` and `llmOutputPrice` in every form.
 - The editor sets its own text colour, so labels no longer take the colour of the host page. Texts, placeholders and the primary button that were below a contrast of 4.5:1 are above it.
 - Changing the provider of a profile starts with blank settings for the new one, apart from its default model. The settings used to come along, so the key and address entered for one service were sent to and stored for another. Going back to a provider before saving or cancelling brings back what was entered for it; saving stores only the provider on screen. A host that keeps fields of its own in `additionalSettings` finds them gone after such a change.
+- A failed load, save or delete of the profiles is shown in the editor, with the browser's text; it used to reach only the console. A failed save leaves the editor open.
+- On a screen up to 480 px wide the labels stand above their fields.
 - The key fields carry `autocomplete="new-password"`, so a browser does not fill in a saved password. It can still offer to save or generate one.
 
 ## Module Structure

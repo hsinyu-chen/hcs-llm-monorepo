@@ -89,8 +89,19 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
     }
 
     async loadConfigs() {
-        const c = await this.storage.getAll();
-        this.configs.set(c);
+        await this.useStorage(async () => this.configs.set(await this.storage.getAll()));
+    }
+
+    /** The text of a failed storage call, shown until the next call. */
+    storageError = signal('');
+
+    private async useStorage(work: () => Promise<void>) {
+        this.storageError.set('');
+        try {
+            await work();
+        } catch (e) {
+            this.storageError.set(e instanceof Error && e.message || String(e));
+        }
     }
 
     // Editing state
@@ -142,6 +153,7 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
 
     private openEditor(config: LLMConfig) {
         this.settingsByProvider.clear();
+        this.storageError.set('');
         this.editingConfig.set(config);
         this.clearTest();
     }
@@ -242,11 +254,13 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
 
     async saveConfig() {
         const config = this.editingConfig();
-        if (config) {
+        if (!config) return;
+        await this.useStorage(async () => {
             await this.storage.save(config);
-            await this.loadConfigs(); // Manual sync
-            this.editingConfig.set(null);
-        }
+            // The user can have opened another profile while this one was being stored.
+            if (this.editingConfig() === config) this.editingConfig.set(null);
+            this.configs.set(await this.storage.getAll()); // Manual sync
+        });
     }
 
     onPortalAttached(ref: any) {
@@ -262,10 +276,11 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
     }
 
     async deleteConfig(id: string) {
-        if (await this.confirm(this.i18n().settings.confirmDelete)) {
+        if (!await this.confirm(this.i18n().settings.confirmDelete)) return;
+        await this.useStorage(async () => {
             await this.storage.delete(id);
-            await this.loadConfigs();
-        }
+            this.configs.set(await this.storage.getAll());
+        });
     }
 
     async testConnection() {
@@ -314,6 +329,7 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
     cancelEdit() {
         if (this.editingConfig()) {
             this.editingConfig.set(null);
+            this.loadConfigs();
         } else {
             this.settingsClosed.emit();
         }

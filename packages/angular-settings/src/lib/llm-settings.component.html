@@ -5,6 +5,9 @@
             <button class="close-btn" (click)="cancelEdit()" [attr.aria-label]="i18n().settings.cancel">×</button>
         </div>
 
+        <!-- Always rendered: screen readers announce only text added to an existing live region. -->
+        <div role="alert" class="storage-error">{{ storageError() }}</div>
+
         @if (!editingConfig()) {
         <div class="configs-list">
             <div class="actions">
@@ -28,7 +31,9 @@
                     </div>
                 </div>
                 } @empty {
+                @if (!storageError()) {
                 <p class="empty-msg">{{ i18n().settings.noProfiles }}</p>
+                }
                 }
             </div>
         </div>

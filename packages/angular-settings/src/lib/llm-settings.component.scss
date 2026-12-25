@@ -51,6 +51,12 @@
     }
 }
 
+.storage-error {
+    color: #ff6b6b;
+    font-size: 0.9rem;
+    &:not(:empty) { padding: 12px 20px; border-bottom: 1px solid #333; }
+}
+
 .configs-list, .config-editor {
     padding: 20px;
     overflow-y: auto;
@@ -348,6 +354,7 @@
 }
 
 .primary-btn, .secondary-btn, .danger-btn {
+    white-space: nowrap;
     border: none;
     border-radius: 6px;
     padding: 8px 16px;
@@ -361,3 +368,9 @@
 .danger-btn { background: #dc3545; color: white; &:hover { background: #a71d2a; } }
 
 .empty-msg { color: #999; text-align: center; padding: 40px 0; }
+
+@media (max-width: 480px) {
+    .config-card { flex-wrap: wrap; gap: 12px; }
+    .portal-wrapper { padding: 12px; }
+    .portal-wrapper ::ng-deep .form-group { grid-template-columns: 1fr; gap: 4px; }
+}

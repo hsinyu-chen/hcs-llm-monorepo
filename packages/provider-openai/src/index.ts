@@ -15,6 +15,9 @@ interface OpenAIToolCallAccumulator {
     argsBuffer: string;
 }
 
+/** OpenAI's own API and its regional addresses: newer models there reject `max_tokens`, while many compatible servers know no other name. */
+const OPENAI_API = /^https?:\/\/(?:[a-z]{2}\.)?api\.openai\.com(?:[:/]|$)/i;
+
 export class OpenAIProvider implements LLMProvider {
     readonly providerName = 'openai';
     settingsComponentId = 'openai-settings';
@@ -206,7 +209,7 @@ export class OpenAIProvider implements LLMProvider {
             ...(c.temperature != null ? { temperature: c.temperature } : {}),
             ...(c.frequencyPenalty != null ? { frequency_penalty: c.frequencyPenalty } : {}),
             ...(c.presencePenalty != null ? { presence_penalty: c.presencePenalty } : {}),
-            ...(c.maxOutputTokens != null ? { max_tokens: c.maxOutputTokens } : {}),
+            ...(c.maxOutputTokens != null ? { [OPENAI_API.test(baseUrl.trim()) ? 'max_completion_tokens' : 'max_tokens']: c.maxOutputTokens } : {}),
             ...(tools ? { tools } : {}),
             ...(config.toolConfig ? { tool_choice: config.toolConfig } : {}),
             ...(config.responseSchema && !tools ? {

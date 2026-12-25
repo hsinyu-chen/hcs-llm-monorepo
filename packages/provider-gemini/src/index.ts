@@ -14,6 +14,7 @@ import {
     LLMProviderCapabilities,
     LLMProviderConfig,
     LLMProbeResult,
+    LLMRefusalError,
     LLMContent,
     LLMPart,
     LLMFunctionDeclaration,
@@ -375,8 +376,11 @@ export class GeminiProvider implements LLMProvider {
         try {
             const stream = await this.openStream(config, geminiContents, systemInstruction, genConfig);
 
+            let blockReason: string | undefined;
+
             for await (const chunk of stream) {
                 genConfig.signal?.throwIfAborted();
+                blockReason ??= chunk.promptFeedback?.blockReason;
 
                 const candidate = chunk.candidates?.[0];
                 const finishReason = candidate?.finishReason;
@@ -413,6 +417,7 @@ export class GeminiProvider implements LLMProvider {
                     };
                 }
             }
+            if (blockReason) throw new LLMRefusalError(`Gemini blocked the request: ${blockReason}`);
         } catch (e) {
             // The SDK wraps an abort before the response headers into a plain Error ("exception ... sending request"), so the signal, not the caught error, identifies a cancellation; the caller gets the signal's reason either way.
             genConfig.signal?.throwIfAborted();

@@ -56,6 +56,13 @@ describe('OpenAIProvider stream', () => {
         ]);
     });
 
+    it('throws a refusal with the words of the model, after the finish reason and the usage', async () => {
+        events = [choice({ role: 'assistant', content: '', refusal: 'I can\'t ' }), choice({ refusal: 'help with that.' }), finish('stop'), { choices: [], usage: { prompt_tokens: 9, completion_tokens: 6 } }];
+        const chunks = [];
+        await assert.rejects(async () => { for await (const chunk of start()) chunks.push(chunk); }, { name: 'LLMRefusalError', message: 'The model refused the request: I can\'t help with that.' });
+        assert.deepEqual(chunks, [{ finishReason: 'stop' }, { usageMetadata: { prompt: 9, candidates: 6, cached: 0 } }]);
+    });
+
     it('tells interleaved parallel calls apart by index', async () => {
         const chunks = await generate([
             toolCalls(

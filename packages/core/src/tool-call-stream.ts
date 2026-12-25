@@ -19,7 +19,7 @@ export interface ToolCallPiece {
 /** The fields of a Chat Completions stream chunk that the providers read. */
 export interface ChatCompletionChunk {
     choices?: {
-        delta?: { content?: string | null; reasoning_content?: string | null; tool_calls?: ToolCallPiece[] } | null;
+        delta?: { content?: string | null; reasoning_content?: string | null; refusal?: string | null; tool_calls?: ToolCallPiece[] } | null;
         finish_reason?: string | null;
     }[];
     usage?: {

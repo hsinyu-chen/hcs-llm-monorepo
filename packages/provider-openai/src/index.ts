@@ -9,6 +9,7 @@ import {
     LLMModelDefinition,
     LLMPricingRates,
     LLMProbeResult,
+    LLMRefusalError,
     ChatCompletionChunk,
     StreamedToolCall,
     addToolCallPiece,
@@ -266,6 +267,7 @@ export class OpenAIProvider implements LLMProvider {
 
         const toolCallAcc: Record<number, StreamedToolCall> = {};
         let finished = false;
+        let refusal = '';
 
         for await (const data of readSseJson<ChatCompletionChunk>(response.body)) {
             const delta = data.choices?.[0]?.delta;
@@ -274,6 +276,8 @@ export class OpenAIProvider implements LLMProvider {
             if (delta?.content) {
                 yield { text: delta.content };
             }
+
+            if (delta?.refusal) refusal += delta.refusal;
 
             if (delta?.reasoning_content) {
                 yield { text: delta.reasoning_content, thought: true };
@@ -314,6 +318,7 @@ export class OpenAIProvider implements LLMProvider {
         for (const acc of Object.values(toolCallAcc)) {
             yield { functionCall: this.finalizeToolCall(acc) };
         }
+        if (refusal) throw new LLMRefusalError(`The model refused the request: ${refusal}`);
     }
 
     async countTokens(_providerConfig: LLMProviderConfig, _modelId: string, contents: LLMContent[]): Promise<number> {

@@ -177,6 +177,17 @@ describe('GeminiProvider empty enum values', () => {
         assert.deepEqual(chunks[3], { text: String.raw`\"\"` });
     });
 
+    it('rejects a request that the API blocks with its reason', async () => {
+        respond = () => sseResponse({ promptFeedback: { blockReason: 'PROHIBITED_CONTENT' }, usageMetadata: { promptTokenCount: 3 } });
+        await assert.rejects(generate({}), { name: 'LLMRefusalError', message: 'Gemini blocked the request: PROHIBITED_CONTENT' });
+    });
+
+    it('ends an answer that a filter stops with its finish reason', async () => {
+        respond = () => sseResponse(candidateResponse([{ text: 'The lamp' }]), candidateResponse(undefined, 'SAFETY'));
+        const { chunks } = await generate({});
+        assert.deepEqual([textOf(chunks), chunks.at(-1).finishReason], ['The lamp', 'SAFETY']);
+    });
+
     it('throws the abort reason without releasing held text when aborted inside a possible stand-in', async () => {
         const controller = new AbortController();
         const reason = new Error('stopped');

@@ -42,6 +42,7 @@ Gemini
 - No penalties are sent: every listed model rejects them. Unlisted models older than 2.5 no longer get a default penalty of 0.2.
 - An enum that contains the empty string is sent with a substitute value and restored in the response, so the schema no longer fails with 400.
 - A response schema that the API refuses as too large to enforce (400, "too many states for serving") is sent again as text at the end of the messages, in JSON mode, and from then on right away for that model and schema. The answer is not enforced then, so check it. A request with tools still rejects, and so does every other error. `sendMessageStream` does not do this.
+- A request that the API blocks (`promptFeedback.blockReason`) rejects with an `LLMRefusalError` of `@hcs/llm-core` that names the reason. It used to end like an empty answer. An answer that a filter stops partway still ends with the API's `finishReason`, such as `SAFETY`. `sendMessageStream` does not do this.
 - Thought signatures written by another provider are dropped from the request; a returned `functionCall` carries its `id`.
 - The Gemini settings component hides the cache switch for models without an explicit cache and has no penalty fields.
 - `@google/genai` is loaded by the first request, not with the provider, so a bundler that splits dynamic imports puts it (about 450 kB minified) in a chunk of its own outside the start-up bundle. Aborting a generation during that load rejects at once. If the load fails, generation, `countTokens` and `createCache` reject with the browser's import error and the other cache methods answer as for any other failure; some browsers do not fetch the chunk again until the page is reloaded.
@@ -58,6 +59,7 @@ OpenAI
 - `probe` reports a key with a character that no request can carry as `unauthorized`, without a `status` and without sending anything, instead of as `unreachable` with an error text that could contain the key.
 
 - A refusal that the Responses API reports is thrown as an `LLMRefusalError` of `@hcs/llm-core`; the text is the same.
+- The OpenAI-compatible provider throws a refusal that Chat Completions reports (`delta.refusal`) as an `LLMRefusalError` with the model's words, after the chunks of the stream. It used to end like an empty answer.
 - The model id, the button that lists the server's models and their menu are one component now, `LLMModelFieldComponent` (`hcs-llm-model-field`) of `@hcs/llm-angular-common`, for any provider with a `probe`. The input has the id `llmModelId` instead of `openaiModel`, and the menu `llmServerModels` instead of `openaiServerModels`.
 
 Claude

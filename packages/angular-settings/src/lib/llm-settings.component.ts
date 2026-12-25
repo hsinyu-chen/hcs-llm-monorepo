@@ -15,7 +15,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { PortalModule, ComponentPortal } from '@angular/cdk/portal';
-import { LLMManager, LLMConfig, LLMProvider, ILLMStorage } from '@hcs/llm-core';
+import { LLMManager, LLMConfig, LLMProvider, LLMProviderConfig, ILLMStorage } from '@hcs/llm-core';
 
 import { 
     LLM_TRANSLATIONS, 
@@ -126,18 +126,24 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
     }
 
 
+    /** What was entered for the other providers since the editor was opened. */
+    private settingsByProvider = new Map<string, LLMProviderConfig>();
+
+    /** Settings stay with the provider they were entered for: a key must not reach another service. */
     onProviderChange(newProvider: string) {
         const current = this.editingConfig();
-        if (current) {
-            const providerInstance = this.manager.getProvider(newProvider);
-            let defaultModelId = providerInstance ? providerInstance.getDefaultModelId() : '';
+        if (!current) return;
+        this.settingsByProvider.set(current.provider, current.settings);
+        const settings = this.settingsByProvider.get(newProvider)
+            ?? { modelId: this.manager.getProvider(newProvider)?.getDefaultModelId() ?? '' };
+        this.editingConfig.set({ ...current, provider: newProvider, settings });
+        this.clearTest();
+    }
 
-            this.editingConfig.set({
-                ...current,
-                provider: newProvider,
-                settings: { ...current.settings, modelId: defaultModelId }
-            });
-        }
+    private openEditor(config: LLMConfig) {
+        this.settingsByProvider.clear();
+        this.editingConfig.set(config);
+        this.clearTest();
     }
 
     /** The edited profile's `supportsNativeToolCalls`; 'auto' leaves it unset. Read on every check, since the form writes the profile in place. */
@@ -159,6 +165,11 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
     readonly testStatusIcons: Record<TestStatus['kind'], string> = { success: '✅', error: '❌' };
     testResponse = signal<string>('');
     isTesting = signal(false);
+
+    private clearTest() {
+        this.testStatus.set(null);
+        this.testResponse.set('');
+    }
 
     // Pricing estimation fields
     costTrigger = signal(0);
@@ -214,14 +225,11 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
                 apiKey: ''
             }
         };
-        this.editingConfig.set(newConfig);
-        this.testStatus.set(null);
+        this.openEditor(newConfig);
     }
 
     editConfig(config: LLMConfig) {
-        const cloned = JSON.parse(JSON.stringify(config));
-        this.editingConfig.set(cloned);
-        this.testStatus.set(null);
+        this.openEditor(JSON.parse(JSON.stringify(config)));
     }
 
     copyConfig(config: LLMConfig) {
@@ -229,8 +237,7 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
         cloned.id = crypto.randomUUID();
         // Function replacer: a `$` in the profile name must not be read as a replacement pattern.
         cloned.name = this.i18n().settings.copyName.replace('{{name}}', () => cloned.name);
-        this.editingConfig.set(cloned);
-        this.testStatus.set(null);
+        this.openEditor(cloned);
     }
 
     async saveConfig() {
@@ -266,9 +273,10 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
         if (!config) return;
 
         const t = this.i18n().settings;
+        // Another provider or profile can be on screen by the time the answer comes.
+        const isShown = () => this.editingConfig() === config;
         this.isTesting.set(true);
-        this.testStatus.set(null);
-        this.testResponse.set('');
+        this.clearTest();
 
         try {
             const provider = await this.manager.getProviderForConfig(config);
@@ -283,16 +291,19 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
 
             let result = '';
             for await (const chunk of stream) {
+                if (!isShown()) return;
                 if (chunk.text) {
                     result += chunk.text;
                     this.testResponse.set(result);
                 }
             }
 
+            if (!isShown()) return;
             this.testStatus.set(result
                 ? { kind: 'success', text: t.testSuccess }
                 : { kind: 'error', text: t.testEmpty });
         } catch (e: any) {
+            if (!isShown()) return;
             const msg = e?.message || String(e);
             this.testStatus.set({ kind: 'error', text: t.testError.replace('{{msg}}', () => msg) });
         } finally {

@@ -83,6 +83,7 @@ Settings editor
 
 - `showPricing` set to `false` hides the price fields of the provider forms too, not only the estimate. The fields are one component, `LLMPriceFieldsComponent` (`hcs-llm-price-fields`) of `@hcs/llm-angular-common`, which now needs `@angular/forms`. The form of a provider of your own can include it, or read the `LLM_SHOW_PRICING` token. The inputs have the ids `llmInputPrice`, `llmCacheInputPrice` and `llmOutputPrice` in every form.
 - The editor sets its own text colour, so labels no longer take the colour of the host page. Texts, placeholders and the primary button that were below a contrast of 4.5:1 are above it.
+- Changing the provider of a profile starts with blank settings for the new one, apart from its default model. The settings used to come along, so the key and address entered for one service were sent to and stored for another. Going back to a provider before saving or cancelling brings back what was entered for it; saving stores only the provider on screen. A host that keeps fields of its own in `additionalSettings` finds them gone after such a change.
 - The key fields carry `autocomplete="new-password"`, so a browser does not fill in a saved password. It can still offer to save or generate one.
 
 ## Module Structure

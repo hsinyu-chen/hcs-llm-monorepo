@@ -20,7 +20,7 @@ export * from './responses-config.js';
       <div class="form-group">
         <label for="openaiPreset">{{ i18n().settings.presetModel }}</label>
         <select id="openaiPreset" (change)="applyPreset($event)">
-          <option value="">-- Choose Preset Pricing --</option>
+          <option value="">{{ i18n().settings.choosePreset }}</option>
           @for (p of presets; track p.id) {
             <option [value]="p.id">{{p.id}}</option>
           }
@@ -28,24 +28,24 @@ export * from './responses-config.js';
       </div>
 
       <div class="form-group">
-        <label for="openaiUrl">Base URL:</label>
+        <label for="openaiUrl">{{ i18n().settings.baseUrl }}</label>
         <input id="openaiUrl" type="text" [(ngModel)]="config.settings.baseUrl" 
                placeholder="https://api.example.com/v1" (ngModelChange)="dropServerModels(); configChanged.emit()">
       </div>
 
       <div class="form-group">
-        <label for="openaiKey">API Key:</label>
+        <label for="openaiKey">{{ i18n().settings.apiKey }}</label>
         <input id="openaiKey" type="password" autocomplete="new-password" [(ngModel)]="config.settings.apiKey" 
                placeholder="sk-..." (ngModelChange)="dropServerModels(); configChanged.emit()">
       </div>
 
       <div class="form-group">
-        <label for="openaiModel">Model ID:</label>
+        <label for="openaiModel">{{ i18n().settings.modelId }}</label>
         <div class="model-field">
           <div class="input-with-action">
             <input id="openaiModel" type="text" [(ngModel)]="config.settings.modelId" 
                    [placeholder]="defaultModelId" (ngModelChange)="configChanged.emit()">
-            <button class="refresh-btn" (click)="listServerModels()" [disabled]="isListing()" title="List the server's models" aria-label="List the server's models">
+            <button class="refresh-btn" (click)="listServerModels()" [disabled]="isListing()" [title]="i18n().settings.listModels" [attr.aria-label]="i18n().settings.listModels">
               {{ isListing() ? '...' : '🔄' }}
             </button>
           </div>
@@ -56,9 +56,9 @@ export * from './responses-config.js';
 
       @if (serverModels()?.length) {
         <div class="form-group">
-          <label for="openaiServerModels">Server Models:</label>
+          <label for="openaiServerModels">{{ i18n().settings.serverModels }}</label>
           <select id="openaiServerModels" [ngModel]="listedModelId()" (ngModelChange)="useServerModel($event)">
-            <option value="" disabled>-- Choose Model --</option>
+            <option value="" disabled>{{ i18n().settings.chooseModel }}</option>
             @for (id of serverModels(); track $index) {
               <option [value]="id">{{ id }}</option>
             }
@@ -68,7 +68,7 @@ export * from './responses-config.js';
 
       <hcs-llm-price-fields (configChanged)="configChanged.emit()" />
 
-      <div class="advanced-divider">Sampling & Reasoning</div>
+      <div class="advanced-divider">{{ i18n().settings.sampling }}</div>
       
       <div class="form-grid columns-2">
           <div class="form-group-vertical">
@@ -92,22 +92,22 @@ export * from './responses-config.js';
           </div>
       </div>
 
-      <div class="advanced-divider">Extended Config (OpenRouter/O1/O3)</div>
+      <div class="advanced-divider">{{ i18n().settings.extendedConfig }}</div>
       
       <div class="form-group-toggle">
-        <label for="openaiUseChatTemplateKwargs">Use Chat Template Kwargs (OpenRouter/etc):</label>
+        <label for="openaiUseChatTemplateKwargs">{{ i18n().settings.useChatTemplateKwargs }}</label>
         <input id="openaiUseChatTemplateKwargs" type="checkbox" [(ngModel)]="config.settings.additionalSettings!['useChatTemplateKwargs']" (ngModelChange)="configChanged.emit()">
       </div>
 
       @if (config.settings.additionalSettings!['useChatTemplateKwargs']) {
         <div class="extra-kwargs-panel">
           <div class="form-group-toggle">
-            <label for="openaiEnableThinking">Enable Thinking:</label>
+            <label for="openaiEnableThinking">{{ i18n().settings.enableThinking }}</label>
             <input id="openaiEnableThinking" type="checkbox" [(ngModel)]="config.settings.additionalSettings!['enableThinking']" (ngModelChange)="configChanged.emit()">
           </div>
           @if (config.settings.additionalSettings!['enableThinking']) {
             <div class="form-group">
-              <label for="openaiReasoningEffort">Reasoning Effort:</label>
+              <label for="openaiReasoningEffort">{{ i18n().settings.reasoningEffort }}</label>
               <select id="openaiReasoningEffort" [ngModel]="config.settings.additionalSettings!['reasoningEffort'] ?? defaultReasoningEffort"
                       (ngModelChange)="config.settings.additionalSettings!['reasoningEffort'] = $event; configChanged.emit()">
                 <option value="low">Low</option>
@@ -141,7 +141,7 @@ export class OpenAIConfigComponent {
   serverModels = signal<readonly string[] | null>(null);
   listSummary = computed(() => {
     const models = this.serverModels();
-    return models && `Models on this server: ${models.length}`;
+    return models && this.i18n().settings.serverModelCount.replace('{{count}}', String(models.length));
   });
 
   constructor() {

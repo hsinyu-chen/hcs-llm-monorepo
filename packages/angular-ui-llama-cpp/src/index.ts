@@ -28,29 +28,29 @@ import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort 
   template: `
     <div class="provider-fields">
       @if (isRefreshing()) {
-        <div class="refresh-mask">REFRESHING...</div>
+        <div class="refresh-mask">{{ i18n().settings.refreshing }}</div>
       }
 
       <div class="form-group">
-        <label for="llamaUrl">Base URL:</label>
+        <label for="llamaUrl">{{ i18n().settings.baseUrl }}</label>
         <div class="input-with-action">
           <input id="llamaUrl" type="text" [(ngModel)]="config.settings.baseUrl" 
                  placeholder="http://localhost:8080" (ngModelChange)="configChanged.emit()">
-          <button class="refresh-btn" (click)="refreshModel()" [disabled]="isRefreshing()" title="Refresh from server" aria-label="Refresh from server">
+          <button class="refresh-btn" (click)="refreshModel()" [disabled]="isRefreshing()" [title]="i18n().settings.refreshModel" [attr.aria-label]="i18n().settings.refreshModel">
             {{ isRefreshing() ? '...' :'🔄' }}
           </button>
         </div>
       </div>
 
       <div class="form-group">
-        <label for="llamaModel">Model Name:</label>
+        <label for="llamaModel">{{ i18n().settings.modelId }}</label>
         <input id="llamaModel" type="text" [(ngModel)]="config.settings.modelId" 
                placeholder="local-model" (ngModelChange)="configChanged.emit()">
       </div>
 
       <hcs-llm-price-fields (configChanged)="configChanged.emit()" />
 
-      <div class="advanced-divider">SAMPLING & PENALTIES</div>
+      <div class="advanced-divider">{{ i18n().settings.sampling }}</div>
       
       <div class="form-grid columns-3">
           <div class="form-group-vertical">
@@ -88,14 +88,14 @@ import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort 
           </div>
       </div>
 
-      <div class="advanced-divider">REASONING</div>
+      <div class="advanced-divider">{{ i18n().settings.reasoning }}</div>
       <div class="form-group-toggle">
-          <label for="llamaEnableThinking">Enable Thinking:</label>
+          <label for="llamaEnableThinking">{{ i18n().settings.enableThinking }}</label>
           <input id="llamaEnableThinking" type="checkbox" [(ngModel)]="config.settings.additionalSettings!['enableThinking']" (ngModelChange)="configChanged.emit()">
       </div>
       @if (config.settings.additionalSettings!['enableThinking']) {
         <div class="form-group">
-            <label for="llamaReasoningEffort">Reasoning Effort (Budget):</label>
+            <label for="llamaReasoningEffort">{{ i18n().settings.reasoningBudget }}</label>
             <select id="llamaReasoningEffort" [ngModel]="resolveReasoningEffort(config.settings.additionalSettings!['reasoningEffort'])"
                     (ngModelChange)="config.settings.additionalSettings!['reasoningEffort'] = $event; configChanged.emit()">
                 @for (effort of reasoningEfforts; track effort.value) {
@@ -105,9 +105,9 @@ import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort 
         </div>
       }
 
-      <div class="advanced-divider">PROMPT CACHE (SLOT SAVE)</div>
+      <div class="advanced-divider">{{ i18n().settings.promptCache }}</div>
       <div class="form-group-toggle">
-          <label for="llamaEnableCacheSlot" title="On: each generation that uses the prompt cache saves the slot to disk afterward, except a read-only one that continues an existing snapshot, and the slot is restored before that cache is used again. Requires starting llama-server with --slot-save-path <dir>; each saved file is as large as the conversation's state. Off: nothing is saved or restored; after another request has used the slot, switching back relies on the server's own RAM prompt cache.">Persist Slot to Disk:</label>
+          <label for="llamaEnableCacheSlot" [title]="i18n().settings.persistSlotHint">{{ i18n().settings.persistSlot }}</label>
           <input id="llamaEnableCacheSlot" type="checkbox" [ngModel]="config.settings.additionalSettings!['enableCacheSlot'] !== false"
                  (ngModelChange)="config.settings.additionalSettings!['enableCacheSlot'] = $event; configChanged.emit()">
       </div>

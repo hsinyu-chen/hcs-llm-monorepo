@@ -295,7 +295,7 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
 
         try {
             const provider = await this.manager.getProviderForConfig(config);
-            if (!provider) throw new Error('Provider not found');
+            if (!provider) throw new Error(t.providerNotFound);
 
             const stream = provider.generateContentStream(
                 config.settings,

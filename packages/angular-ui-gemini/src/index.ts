@@ -11,7 +11,7 @@ import { GeminiProvider } from '@hcs/llm-provider-gemini';
   template: `
     <div class="provider-fields">
       <div class="form-group">
-        <label for="geminiKey">Gemini API Key:</label>
+        <label for="geminiKey">{{ i18n().settings.apiKey }}</label>
         <input id="geminiKey" type="password" autocomplete="new-password" [(ngModel)]="config.settings.apiKey" placeholder="AIza..." (ngModelChange)="configChanged.emit()">
       </div>
 
@@ -26,7 +26,7 @@ import { GeminiProvider } from '@hcs/llm-provider-gemini';
 
       @if (supportsThinking()) {
         <div class="form-group">
-          <label for="thinkingLevel">Reasoning Depth:</label>
+          <label for="thinkingLevel">{{ i18n().settings.reasoningEffort }}</label>
           <select id="thinkingLevel"
                   [(ngModel)]="config.settings.additionalSettings!['thinkingLevel']"
                   (ngModelChange)="configChanged.emit()">
@@ -39,7 +39,7 @@ import { GeminiProvider } from '@hcs/llm-provider-gemini';
 
       @if (supportsContextCaching()) {
         <div class="form-group-toggle">
-            <label for="geminiEnableCache" title="Use Gemini explicit context caching (createCachedContent). Cuts per-turn input cost by reusing the uploaded knowledge base, but Google bills for cache storage by the hour.">Enable Context Cache:</label>
+            <label for="geminiEnableCache" [title]="i18n().settings.enableContextCacheHint">{{ i18n().settings.enableContextCache }}</label>
             <input id="geminiEnableCache" type="checkbox"
                    [(ngModel)]="config.settings.additionalSettings!['enableCache']"
                    (ngModelChange)="configChanged.emit()">
@@ -48,7 +48,7 @@ import { GeminiProvider } from '@hcs/llm-provider-gemini';
 
       <hcs-llm-price-fields (configChanged)="configChanged.emit()" />
 
-      <div class="advanced-divider">SAMPLING</div>
+      <div class="advanced-divider">{{ i18n().settings.sampling }}</div>
       
       <div class="form-grid columns-3">
           <div class="form-group-vertical">

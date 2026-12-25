@@ -59,6 +59,38 @@ export interface LLMTranslations {
         nativeToolCallsNo: string;
         /** Below the native tool calls choice. */
         nativeToolCallsHint: string;
+        baseUrl: string;
+        apiKey: string;
+        modelId: string;
+        customModelId: string;
+        customModelIdPlaceholder: string;
+        /** The empty entry of the preset menu. */
+        choosePreset: string;
+        /** The name of a button without text. */
+        listModels: string;
+        serverModels: string;
+        /** The empty entry of the server model menu. */
+        chooseModel: string;
+        /** `{{count}}` is the number of models the server listed. */
+        serverModelCount: string;
+        /** The name of a button without text. */
+        refreshModel: string;
+        refreshing: string;
+        sampling: string;
+        reasoning: string;
+        enableThinking: string;
+        reasoningEffort: string;
+        /** For a choice whose entries show their token budget. */
+        reasoningBudget: string;
+        extendedConfig: string;
+        useChatTemplateKwargs: string;
+        enableContextCache: string;
+        enableContextCacheHint: string;
+        promptCache: string;
+        persistSlot: string;
+        persistSlotHint: string;
+        /** Goes into `testError` as `{{msg}}`. */
+        providerNotFound: string;
     }
 }
 
@@ -117,7 +149,32 @@ export const DEFAULT_LLM_TRANSLATIONS: LLMTranslations = {
         nativeToolCallsAuto: 'Auto',
         nativeToolCallsYes: 'Yes',
         nativeToolCallsNo: 'No',
-        nativeToolCallsHint: 'Auto means Yes, except on llama.cpp, where it depends on the loaded model. Choose No if the endpoint or the model handles tool calls badly.'
+        nativeToolCallsHint: 'Auto means Yes, except on llama.cpp, where it depends on the loaded model. Choose No if the endpoint or the model handles tool calls badly.',
+        baseUrl: 'Base URL:',
+        apiKey: 'API Key:',
+        modelId: 'Model ID:',
+        customModelId: 'Custom Model ID:',
+        customModelIdPlaceholder: 'Overrides the preset when filled',
+        choosePreset: '-- Choose Preset Pricing --',
+        listModels: 'List the server\'s models',
+        serverModels: 'Server Models:',
+        chooseModel: '-- Choose Model --',
+        serverModelCount: 'Models on this server: {{count}}',
+        refreshModel: 'Refresh from server',
+        refreshing: 'Refreshing...',
+        sampling: 'Sampling',
+        reasoning: 'Reasoning',
+        enableThinking: 'Enable Thinking:',
+        reasoningEffort: 'Reasoning Effort:',
+        reasoningBudget: 'Reasoning Effort (Budget):',
+        extendedConfig: 'Extended Config',
+        useChatTemplateKwargs: 'Use Chat Template Kwargs (OpenRouter/etc):',
+        enableContextCache: 'Enable Context Cache:',
+        enableContextCacheHint: 'Use Gemini explicit context caching (createCachedContent). Cuts per-turn input cost by reusing the uploaded knowledge base, but Google bills for cache storage by the hour.',
+        promptCache: 'Prompt Cache (Slot Save)',
+        persistSlot: 'Persist Slot to Disk:',
+        persistSlotHint: 'On: each generation that uses the prompt cache saves the slot to disk afterward, except a read-only one that continues an existing snapshot, and the slot is restored before that cache is used again. Requires starting llama-server with --slot-save-path <dir>; each saved file is as large as the conversation\'s state. Off: nothing is saved or restored; after another request has used the slot, switching back relies on the server\'s own RAM prompt cache.',
+        providerNotFound: 'Provider not found'
     }
 };
 
@@ -171,11 +228,36 @@ export const ZH_LLM_TRANSLATIONS: LLMTranslations = {
         serverDefault: '伺服器預設',
         apiDefault: 'API 預設',
         maxTokensIncludesThinking: '在 llama-server 上，這個上限也包含思考的 token。',
-        maxTokensIncludesReasoning: '這個上限也包含推理的 token。',
+        maxTokensIncludesReasoning: '這個上限也包含思考的 token。',
         nativeToolCalls: '原生工具呼叫:',
         nativeToolCallsAuto: '自動',
         nativeToolCallsYes: '是',
         nativeToolCallsNo: '否',
-        nativeToolCallsHint: '「自動」等於「是」，llama.cpp 則依載入的模型決定。端點或模型處理不好工具呼叫時選「否」。'
+        nativeToolCallsHint: '「自動」等於「是」，llama.cpp 則依載入的模型決定。端點或模型處理不好工具呼叫時選「否」。',
+        baseUrl: '網址 (Base URL):',
+        apiKey: 'API 金鑰:',
+        modelId: '模型 ID:',
+        customModelId: '自訂模型 ID:',
+        customModelIdPlaceholder: '填了就取代上面選的模型',
+        choosePreset: '-- 選擇預設模型與價格 --',
+        listModels: '列出伺服器的模型',
+        serverModels: '伺服器的模型:',
+        chooseModel: '-- 選擇模型 --',
+        serverModelCount: '這台伺服器的模型數: {{count}}',
+        refreshModel: '從伺服器重新讀取',
+        refreshing: '讀取中...',
+        sampling: '取樣',
+        reasoning: '思考',
+        enableThinking: '啟用思考:',
+        reasoningEffort: '思考強度:',
+        reasoningBudget: '思考強度 (token 上限):',
+        extendedConfig: '進階設定',
+        useChatTemplateKwargs: '使用 Chat Template Kwargs (OpenRouter 等):',
+        enableContextCache: '啟用內容快取:',
+        enableContextCacheHint: '使用 Gemini 的明確內容快取 (createCachedContent)。重複使用已上傳的知識庫，降低每回合的輸入費用，但 Google 會按小時收快取儲存費。',
+        promptCache: '提示詞快取 (Slot Save)',
+        persistSlot: '把 slot 存到磁碟:',
+        persistSlotHint: '開啟：使用提示詞快取的生成結束後，會把 slot 存到磁碟，再次使用那份快取前先還原；只讀取、接續既有快照的生成不會存。llama-server 啟動時要加 --slot-save-path <資料夾>；每個檔案和對話的狀態一樣大。關閉：不存也不還原；slot 被其他請求用過之後，切換回來只能靠伺服器自己的記憶體快取。',
+        providerNotFound: '找不到供應商'
     }
 };

@@ -26,13 +26,13 @@ import {
       </div>
 
       <div class="form-group">
-        <label for="responsesCustomModel">Custom Model ID:</label>
+        <label for="responsesCustomModel">{{ i18n().settings.customModelId }}</label>
         <input id="responsesCustomModel" type="text" [ngModel]="customId()" (ngModelChange)="onCustomIdChange($event)"
-               placeholder="Overrides the preset when filled">
+               [placeholder]="i18n().settings.customModelIdPlaceholder">
       </div>
 
       <div class="form-group">
-        <label for="responsesEffort">Reasoning Effort:</label>
+        <label for="responsesEffort">{{ i18n().settings.reasoningEffort }}</label>
         <select id="responsesEffort" [ngModel]="reasoning().effort ?? ''" (ngModelChange)="setThinkingLevel($event)">
           <option value="">{{ i18n().settings.apiDefault }}</option>
           @for (level of thinkingLevels(); track level) {
@@ -42,13 +42,13 @@ import {
       </div>
 
       <div class="form-group">
-        <label for="responsesUrl">Base URL:</label>
+        <label for="responsesUrl">{{ i18n().settings.baseUrl }}</label>
         <input id="responsesUrl" type="text" [(ngModel)]="config.settings.baseUrl"
                placeholder="https://api.openai.com/v1" (ngModelChange)="configChanged.emit()">
       </div>
 
       <div class="form-group">
-        <label for="responsesKey">API Key:</label>
+        <label for="responsesKey">{{ i18n().settings.apiKey }}</label>
         <input id="responsesKey" type="password" autocomplete="new-password" [(ngModel)]="config.settings.apiKey"
                placeholder="sk-..." (ngModelChange)="configChanged.emit()">
       </div>
@@ -57,7 +57,7 @@ import {
         <hcs-llm-price-fields (configChanged)="configChanged.emit()" />
       }
 
-      <div class="advanced-divider">SAMPLING</div>
+      <div class="advanced-divider">{{ i18n().settings.sampling }}</div>
 
       <div class="form-grid columns-3">
           @if (reasoning().sampling) {

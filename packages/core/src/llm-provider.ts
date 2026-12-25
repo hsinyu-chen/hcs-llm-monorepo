@@ -216,6 +216,11 @@ export type LLMProbeResult =
 export interface LLMProvider {
     readonly providerName: string;
 
+    /**
+     * When the server answers with an error, the error thrown here and by the
+     * other methods that reject for it carries the HTTP code in `status`. An
+     * error reported inside a running stream has it when the server gives one.
+     */
     generateContentStream(
         config: LLMProviderConfig,
         contents: LLMContent[],

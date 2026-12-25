@@ -14,11 +14,13 @@ import {
     parseToolArguments,
     prepareSchema,
     readSseJson,
+    reportedError,
     toolCallCapabilities,
     toolResultPayload,
     withoutThoughtSignatures
 } from '@hcs/llm-core';
 import {
+    apiError,
     authHeaders,
     blankToUndefined,
     estimateTokens,
@@ -354,9 +356,7 @@ export class OpenAIResponsesProvider implements LLMProvider {
             signal: config.signal
         });
 
-        if (!response.ok) {
-            throw new Error(`OpenAI API error (${response.status}): ${await response.text()}`);
-        }
+        if (!response.ok) throw await apiError(response, c.apiKey);
         if (!response.body) throw new Error('No response body from server.');
 
         // A reasoning item's signature rides on the next text or function call chunk, so it is sent back right before that item.
@@ -423,10 +423,10 @@ export class OpenAIResponsesProvider implements LLMProvider {
                     break;
                 case 'response.failed': {
                     const error = event.response?.error;
-                    throw new Error(`OpenAI response failed (${error?.code}): ${error?.message}`);
+                    throw reportedError(`OpenAI response failed (${error?.code}): ${error?.message}`, error?.code);
                 }
                 case 'error':
-                    throw new Error(`OpenAI stream error (${event.code}): ${event.message}`);
+                    throw reportedError(`OpenAI stream error (${event.code}): ${event.message}`, event.code);
             }
         }
 

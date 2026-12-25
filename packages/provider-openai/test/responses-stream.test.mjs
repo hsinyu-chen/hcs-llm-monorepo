@@ -166,9 +166,18 @@ describe('OpenAIResponsesProvider stream', () => {
         });
     }
 
+    it('puts an HTTP code of a reported failure into status, and no other code', async () => {
+        for (const [code, status] of [['429', 429], ['rate_limit_exceeded', undefined]]) {
+            for (const event of [{ type: 'error', code, message: 'Slow down.' }, { type: 'response.failed', response: { status: 'failed', error: { code, message: 'Slow down.' } } }]) {
+                respondWith(sse(textDelta('A'), event));
+                await assert.rejects(generate(), e => e.status === status && e.message.includes('Slow down.'), `${event.type} ${code}`);
+            }
+        }
+    });
+
     it('throws the status and body of an HTTP error', async () => {
         respondWith(() => new Response('{"error":{"code":"invalid_encrypted_content"}}', { status: 400 }));
-        await assert.rejects(generate(), { message: 'OpenAI API error (400): {"error":{"code":"invalid_encrypted_content"}}' });
+        await assert.rejects(generate(), { status: 400, message: 'OpenAI API error (400): {"error":{"code":"invalid_encrypted_content"}}' });
     });
 
     it('passes the signal to fetch and throws its reason once aborted mid-stream', async () => {

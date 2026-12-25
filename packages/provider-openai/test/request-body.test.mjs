@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { OpenAIProvider, OPENAI_DEFAULT_REASONING_EFFORT } from '../dist/index.js';
+import { OpenAIProvider, OpenAIResponsesProvider, OPENAI_DEFAULT_REASONING_EFFORT } from '../dist/index.js';
 
 const BASE_URL = 'http://openai.test/v1';
 
@@ -155,6 +155,26 @@ describe('OpenAIProvider request body', () => {
         const { chunks } = await generate();
         assert.deepEqual(chunks.filter(c => c.text !== undefined), [{ text: 'Hi' }]);
         assert.deepEqual(chunks.find(c => c.usageMetadata)?.usageMetadata, { prompt: 3, candidates: 1, cached: 0 });
+    });
+});
+
+describe('OpenAI providers', () => {
+    it('leave a key that the service quotes out of the error', async () => {
+        globalThis.fetch = async () => new Response('No such key: test-key.', { status: 401 });
+        for (const provider of [new OpenAIProvider(), new OpenAIResponsesProvider()]) {
+            const run = provider.generateContentStream({ baseUrl: BASE_URL, apiKey: ' test-key ' }, [{ role: 'user', parts: [{ text: 'Hello' }] }], '', {});
+            await assert.rejects(run.next(), { status: 401, message: 'OpenAI API error (401): No such key: •••.' });
+        }
+    });
+
+    it('leave it out of a failed probe, one that answers 200 included', async () => {
+        for (const status of [401, 200]) {
+            globalThis.fetch = async () => Response.json({ msg: 'No such key: test-key.' }, { status });
+            for (const provider of [new OpenAIProvider(), new OpenAIResponsesProvider()]) {
+                const { message } = await provider.probe({ baseUrl: BASE_URL, apiKey: ' test-key ' });
+                assert.equal(message, '{"msg":"No such key: •••."}', String(status));
+            }
+        }
     });
 });
 

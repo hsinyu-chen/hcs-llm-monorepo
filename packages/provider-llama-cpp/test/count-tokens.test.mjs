@@ -53,6 +53,11 @@ describe('LlamaCppProvider countTokens', () => {
         await nextTurn();
     });
 
+    it('rejects with the HTTP code of an error answer', async () => {
+        respond = () => new Response('busy', { status: 503 });
+        await assert.rejects(count(), { status: 503, message: 'Tokenize failed (503): busy' });
+    });
+
     it('rejects when the answer has no token list', async () => {
         respond = () => Response.json({ note: 'no tokens here' });
         await assert.rejects(count(), /no token list/);

@@ -132,7 +132,7 @@ describe('OpenAIProvider stream', () => {
             init.signal?.throwIfAborted();
             return new Response('busy', { status: 503 });
         };
-        await assert.rejects(start().next(), { message: 'OpenAI API error (503): busy' });
+        await assert.rejects(start().next(), { status: 503, message: 'OpenAI API error (503): busy' });
         await assert.rejects(start(USER_HELLO, { signal: AbortSignal.abort() }).next(), { name: 'AbortError' });
         assert.equal(logged.mock.callCount(), 0);
     });

@@ -1,4 +1,4 @@
-import { LLMContent, LLMPricingRates, LLMProbeResult, LLMProviderConfig, probeJson } from '@hcs/llm-core';
+import { LLMContent, LLMHttpError, LLMPricingRates, LLMProbeResult, LLMProviderConfig, probeJson } from '@hcs/llm-core';
 
 export const OPENAI_BASE_URL = 'https://api.openai.com/v1';
 
@@ -16,6 +16,16 @@ export function authHeaders(apiKey: string): Record<string, string> {
     return apiKey ? { 'Authorization': `Bearer ${apiKey}` } : {};
 }
 
+/** A service can quote the key it refuses, and error texts end up on screens and in logs. */
+function withoutKey(text: string, apiKey: string): string {
+    return apiKey ? text.replaceAll(apiKey, '•••') : text;
+}
+
+/** The error to throw for an error answer. */
+export async function apiError(response: Response, apiKey: string): Promise<LLMHttpError> {
+    return new LLMHttpError(`OpenAI API error (${response.status}): ${withoutKey(await response.text(), apiKey)}`, response.status);
+}
+
 /** The prices entered on the profile, per 1M tokens. */
 export function profileRates(config: LLMProviderConfig): LLMPricingRates {
     return {
@@ -27,6 +37,11 @@ export function profileRates(config: LLMProviderConfig): LLMPricingRates {
 
 /** Lists `{baseUrl}/models` as given; the caller decides whether to retry with `/v1` appended. */
 export async function probeModels(baseUrl: string, apiKey: string, signal?: AbortSignal): Promise<LLMProbeResult> {
+    const result = await requestModels(baseUrl, apiKey, signal);
+    return !result.ok && result.message ? { ...result, message: withoutKey(result.message, apiKey) } : result;
+}
+
+async function requestModels(baseUrl: string, apiKey: string, signal?: AbortSignal): Promise<LLMProbeResult> {
     const res = await probeJson(`${baseUrl}/models`, { headers: authHeaders(apiKey) }, signal);
     if (!res.ok) return res.failure;
 

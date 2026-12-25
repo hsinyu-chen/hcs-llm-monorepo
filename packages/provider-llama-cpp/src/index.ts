@@ -12,6 +12,7 @@ import {
     LLMCacheInfo,
     LLMProbeResult,
     LLMProbeSampling,
+    LLMHttpError,
     ChatCompletionChunk,
     StreamedToolCall,
     addToolCallPiece,
@@ -681,7 +682,7 @@ export class LlamaCppProvider implements LLMProvider {
                 }
             }
         } catch {}
-        throw new Error(errorMsg);
+        throw new LLMHttpError(errorMsg, response.status);
     }
 
     /** Puts the snapshot the request asks for into slot 0 unless it is already there. Returns the
@@ -810,7 +811,7 @@ export class LlamaCppProvider implements LLMProvider {
                     return data.tokens.length;
                 }
                 const errorBody = await response.text();
-                lastError = new Error(`Tokenize failed (${response.status}): ${errorBody}`);
+                lastError = new LLMHttpError(`Tokenize failed (${response.status}): ${errorBody}`, response.status);
             } catch (e) {
                 lastError = e;
             }

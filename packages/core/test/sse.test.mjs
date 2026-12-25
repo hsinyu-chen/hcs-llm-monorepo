@@ -80,6 +80,12 @@ describe('readSseJson', () => {
         });
     }
 
+    it('puts an HTTP code of an error into status, and no other code', async () => {
+        for (const [code, status] of [[500, 500], ['429', 429], [1302, undefined], ['rate_limit_exceeded', undefined], [null, undefined]]) {
+            await assert.rejects(collect(data({ error: { code, message: 'Boom.' } }), readSseJson), e => e.status === status, String(code));
+        }
+    });
+
     it('takes an empty error field for no error', async () => {
         assert.deepEqual(await collect(data({ error: null }, { error: '' }), readSseJson), [{ error: null }, { error: '' }]);
     });

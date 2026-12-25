@@ -113,7 +113,7 @@ describe('LlamaCppProvider next-token candidates', () => {
 
     it('rejects with the server message on an error status', async () => {
         respondChat = () => Response.json({ error: { message: 'context too long' } }, { status: 400 });
-        await assert.rejects(candidates(), /400\): context too long/);
+        await assert.rejects(candidates(), { status: 400, message: 'llama.cpp OAI error (400): context too long' });
     });
 
     it('rejects with the abort reason and leaves the snapshot unsaved', async () => {

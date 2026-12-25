@@ -1,3 +1,5 @@
+import { reportedError } from './http-error.js';
+
 /**
  * Yields the payload of every `data: ` line of a server-sent event stream, `[DONE]` excluded.
  * A last line without a trailing newline is still read.
@@ -33,14 +35,14 @@ type StreamError = string | { code?: number | string | null; message?: string };
 /**
  * Yields the JSON object of every data line of a server-sent event stream; a payload that is not one is skipped.
  * Throws at a payload with an `error`, the way an OpenAI-style server reports a failure once the stream has begun:
- * the message holds the server's text, and its code in parentheses when it gave one.
+ * the message holds the server's text, and its code in parentheses when it gave one. An HTTP code is in `status` too.
  */
 export async function* readSseJson<T extends object>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {
     for await (const payload of readSseData(body)) {
         const data = parseObject<T>(payload);
         if (!data) continue;
         const { error }: { error?: StreamError | null } = data;
-        if (error) throw new Error(streamErrorMessage(error));
+        if (error) throw streamError(error);
         yield data;
     }
 }
@@ -54,7 +56,7 @@ function parseObject<T extends object>(text: string): T | undefined {
     }
 }
 
-function streamErrorMessage(error: StreamError): string {
+function streamError(error: StreamError): Error {
     const { code, message } = typeof error === 'string' ? { code: undefined, message: error } : error;
-    return `The server stopped the reply with an error${code ? ` (${code})` : ''}: ${message || JSON.stringify(error)}`;
+    return reportedError(`The server stopped the reply with an error${code ? ` (${code})` : ''}: ${message || JSON.stringify(error)}`, code);
 }

@@ -20,6 +20,7 @@ import {
     toolResultPayload
 } from '@hcs/llm-core';
 import {
+    apiError,
     authHeaders,
     blankToUndefined,
     estimateTokens,
@@ -248,11 +249,7 @@ export class OpenAIProvider implements LLMProvider {
             signal: config.signal
         });
 
-        if (!response.ok) {
-            const errorText = await response.text();
-            throw new Error(`OpenAI API error (${response.status}): ${errorText}`);
-        }
-
+        if (!response.ok) throw await apiError(response, c.apiKey);
         if (!response.body) throw new Error('No response body from server.');
 
         const toolCallAcc: Record<number, StreamedToolCall> = {};

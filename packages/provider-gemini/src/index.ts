@@ -23,6 +23,7 @@ import {
     LLMCacheInfo,
     editText,
     toolCallCapabilities,
+    nearestLevel,
     untilAborted,
     withoutThoughtSignatures
 } from '@hcs/llm-core';
@@ -59,30 +60,13 @@ function hasDefinitions(schema: object): boolean {
 
 const PREVIEW_SUFFIX = /-preview(?:-\d{2}-\d{4})?$/;
 
-function thinkingLevelRank(level: string): number {
-    return (THINKING_LEVELS as readonly string[]).indexOf(level);
-}
-
 function parseThinkingLevel(value: unknown): GeminiThinkingLevel | undefined {
     if (typeof value !== 'string') return undefined;
-    return THINKING_LEVELS[thinkingLevelRank(value.toLowerCase())];
-}
-
-/** The allowed level closest to `requested`; at equal distance the lower level wins. */
-function nearestAllowedLevel(requested: GeminiThinkingLevel, allowed: readonly string[]): GeminiThinkingLevel | undefined {
-    const target = thinkingLevelRank(requested);
-    let best = -1;
-    for (const rank of allowed.map(thinkingLevelRank)) {
-        if (rank < 0) continue;
-        const distance = Math.abs(rank - target);
-        const bestDistance = Math.abs(best - target);
-        if (best < 0 || distance < bestDistance || (distance === bestDistance && rank < best)) best = rank;
-    }
-    return THINKING_LEVELS[best];
+    return THINKING_LEVELS.find(level => level === value.toLowerCase());
 }
 
 function thinkingLevelRange(from: GeminiThinkingLevel, to: GeminiThinkingLevel): string[] {
-    return THINKING_LEVELS.slice(thinkingLevelRank(from), thinkingLevelRank(to) + 1);
+    return THINKING_LEVELS.slice(THINKING_LEVELS.indexOf(from), THINKING_LEVELS.indexOf(to) + 1);
 }
 
 export class GeminiProvider implements LLMProvider {
@@ -327,11 +311,11 @@ export class GeminiProvider implements LLMProvider {
         const requested = parseThinkingLevel(storedLevel);
         const budgets = model.thinkingBudgetLevelMapping;
         if (budgets) {
-            const level = requested && nearestAllowedLevel(requested, Object.keys(budgets));
+            const level = requested && nearestLevel(THINKING_LEVELS, requested, Object.keys(budgets));
             return level ? { includeThoughts: true, thinkingBudget: budgets[level] } : { includeThoughts: true };
         }
         const allowed = model.allowedThinkingLevels ?? [];
-        const level = requested ? nearestAllowedLevel(requested, allowed) : parseThinkingLevel(allowed[0]);
+        const level = requested ? nearestLevel(THINKING_LEVELS, requested, allowed) : parseThinkingLevel(allowed[0]);
         const thinkingLevel = level && sdk.SDK_THINKING_LEVELS[level];
         return thinkingLevel ? { includeThoughts: true, thinkingLevel } : { includeThoughts: true };
     }

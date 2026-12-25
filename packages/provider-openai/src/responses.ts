@@ -9,9 +9,13 @@ import {
     LLMPart,
     LLMPricingRates,
     LLMProbeResult,
+    LLMRefusalError,
     LLMUsageMetadata,
+    blankToUndefined,
+    nearestLevel,
     pairToolCallIds,
     parseToolArguments,
+    profileRates,
     readSseJson,
     reportedError,
     toolCallCapabilities,
@@ -22,12 +26,10 @@ import { strictSchema, withoutAbsentKeys } from './optional-keys.js';
 import {
     apiError,
     authHeaders,
-    blankToUndefined,
     estimateTokens,
     normalizeBaseUrl,
     OPENAI_BASE_URL,
-    probeModels,
-    profileRates
+    probeModels
 } from './shared.js';
 
 const PROVIDER_NAME = 'openai-responses';
@@ -94,24 +96,8 @@ function resolveModelId(config: LLMProviderConfig): string {
     return blankToUndefined(config.modelId) || DEFAULT_OPENAI_RESPONSES_MODEL_ID;
 }
 
-function effortRank(effort: string): number {
-    return (OPENAI_REASONING_EFFORTS as readonly string[]).indexOf(effort);
-}
-
 function parseEffort(value: unknown): OpenAIReasoningEffort | undefined {
-    return typeof value === 'string' ? OPENAI_REASONING_EFFORTS[effortRank(value.toLowerCase())] : undefined;
-}
-
-/** The allowed effort closest to `requested`; at equal distance the lower effort wins. */
-function nearestAllowedEffort(requested: OpenAIReasoningEffort, allowed: readonly OpenAIReasoningEffort[]): OpenAIReasoningEffort {
-    const target = effortRank(requested);
-    let best = allowed[0];
-    for (const effort of allowed) {
-        const distance = Math.abs(effortRank(effort) - target);
-        const bestDistance = Math.abs(effortRank(best) - target);
-        if (distance < bestDistance || (distance === bestDistance && effortRank(effort) < effortRank(best))) best = effort;
-    }
-    return best;
+    return typeof value === 'string' ? OPENAI_REASONING_EFFORTS.find(effort => effort === value.toLowerCase()) : undefined;
 }
 
 /**
@@ -122,7 +108,7 @@ function nearestAllowedEffort(requested: OpenAIReasoningEffort, allowed: readonl
 export function resolveOpenAIResponsesReasoning(config: LLMProviderConfig): OpenAIResponsesReasoning {
     const preset = OPENAI_RESPONSES_MODEL_PRESETS.find(p => p.id === resolveModelId(config));
     const requested = parseEffort(config.additionalSettings?.['thinkingLevel']);
-    const effort = preset && requested ? nearestAllowedEffort(requested, preset.allowedThinkingLevels) : requested;
+    const effort = preset && requested ? nearestLevel(OPENAI_REASONING_EFFORTS, requested, preset.allowedThinkingLevels) : requested;
     return {
         effort,
         summary: (preset !== undefined || effort !== undefined) && effort !== 'none',
@@ -439,7 +425,7 @@ export class OpenAIResponsesProvider implements LLMProvider {
             }
         }
 
-        if (refusal) throw new Error(`OpenAI refused the request: ${refusal}`);
+        if (refusal) throw new LLMRefusalError(`OpenAI refused the request: ${refusal}`);
         if (signature !== undefined) yield signatureOnly();
         if (finish) yield finish;
     }

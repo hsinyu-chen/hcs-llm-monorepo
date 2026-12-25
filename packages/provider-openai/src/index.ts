@@ -12,8 +12,10 @@ import {
     ChatCompletionChunk,
     StreamedToolCall,
     addToolCallPiece,
+    blankToUndefined,
     pairToolCallIds,
     parseToolArguments,
+    profileRates,
     readSseJson,
     toolCallCapabilities,
     toolResultPayload
@@ -22,12 +24,10 @@ import { strictSchema, withoutAbsentKeys } from './optional-keys.js';
 import {
     apiError,
     authHeaders,
-    blankToUndefined,
     estimateTokens,
     normalizeBaseUrl,
     OPENAI_BASE_URL,
-    probeModels,
-    profileRates
+    probeModels
 } from './shared.js';
 
 /** Reasoning effort sent in chat_template_kwargs when the profile sets none. */

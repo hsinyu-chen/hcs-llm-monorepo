@@ -20,6 +20,25 @@ async function collect(body, read = readSseData) {
 }
 
 describe('readSseData', () => {
+    it('cancels the body when the caller stops early, and leaves it unlocked', async () => {
+        for (const read of [readSseData, readSseJson]) {
+            let cancelled = false;
+            const body = new ReadableStream({
+                start: controller => controller.enqueue(encoder.encode('data: {"a":1}\n\ndata: {"b":2}\n\n')),
+                cancel: () => { cancelled = true; }
+            });
+            for await (const _ of read(body)) break;
+            assert.equal(cancelled, true);
+            assert.equal(body.locked, false);
+        }
+    });
+
+    it('passes on the error of the body', async () => {
+        const failure = new Error('gone');
+        const body = new ReadableStream({ start: controller => controller.error(failure) });
+        await assert.rejects(collect(body), e => e === failure);
+    });
+
     it('yields the payload of each data line', async () => {
         assert.deepEqual(await collect(streamOf('data: {"a":1}\n\ndata: {"b":2}\n\n')), ['{"a":1}', '{"b":2}']);
     });

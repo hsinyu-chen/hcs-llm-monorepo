@@ -1,0 +1,24 @@
+{
+  "name": "@hcs/llm-provider-claude",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Pure TypeScript Claude (Anthropic) provider",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@hcs/llm-core": "1.0.0"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "test": "tsc -b && node --test \"test/*.test.mjs\""
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "author": "HCS Studio",
+  "license": "MIT"
+}

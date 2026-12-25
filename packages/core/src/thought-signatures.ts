@@ -1,6 +1,6 @@
 import type { LLMContent } from './llm-provider.js';
 
-/** A copy of `contents` without any part's `thoughtSignature`, for `LLMProvider.getPreview`. */
+/** A copy of `contents` without any part's `thoughtSignature`, as `LLMProvider.getPreview` returns it. */
 export function withoutThoughtSignatures(contents: LLMContent[]): LLMContent[] {
     return contents.map(content => ({
         ...content,

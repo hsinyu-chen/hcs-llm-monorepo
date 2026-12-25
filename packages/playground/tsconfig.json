@@ -19,11 +19,13 @@
     { "path": "../core" },
     { "path": "../provider-gemini" },
     { "path": "../provider-openai" },
+    { "path": "../provider-claude" },
     { "path": "../provider-llama-cpp" },
     { "path": "../angular-common" },
     { "path": "../angular-settings" },
     { "path": "../angular-ui-gemini" },
     { "path": "../angular-ui-openai" },
+    { "path": "../angular-ui-claude" },
     { "path": "../angular-ui-llama-cpp" }
   ]
 }

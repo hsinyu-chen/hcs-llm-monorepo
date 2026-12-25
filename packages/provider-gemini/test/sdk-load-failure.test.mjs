@@ -1,13 +1,14 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { SDK_MODULE, holdSdkLoad } from './sdk-load.mjs';
+import { holdSdkLoad } from '../../../test-support/sdk-load.mjs';
 
 const CONFIG = { apiKey: 'test-key', modelId: 'test-model' };
 const CONTENTS = [{ role: 'user', parts: [{ text: 'Hello' }] }];
 const LOAD_ERROR = /The chunk is gone/;
 
-const sdkLoad = holdSdkLoad();
+const SDK_MODULE = new URL('../dist/sdk.js', import.meta.url).href;
+const sdkLoad = holdSdkLoad(SDK_MODULE, '@google/genai');
 after(() => sdkLoad.close());
 const { GeminiProvider } = await import('../dist/index.js');
 const provider = new GeminiProvider();

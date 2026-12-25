@@ -88,9 +88,15 @@ export interface LLMTokenCandidate {
 }
 
 export interface LLMUsageMetadata {
+    /** Every input token of the request, those read from a cache included. */
     prompt: number;
     candidates: number;
     cached: number;
+    /**
+     * What the service bills on top of `prompt` for writing its cache, as a number of input tokens at the
+     * model's input price. Absent from a provider whose service bills nothing for it.
+     */
+    cacheWriteSurcharge?: number;
     promptSpeed?: number;      // tokens/s
     completionSpeed?: number;  // tokens/s
     totalDuration?: number;    // ms
@@ -100,6 +106,7 @@ export interface LLMUsageMetadata {
     promptCache?: number;
 }
 
+/** A chunk without any field says only that the model is still working. */
 export interface LLMStreamChunk {
     text?: string;
     thought?: boolean;
@@ -107,7 +114,10 @@ export interface LLMStreamChunk {
     usageMetadata?: LLMUsageMetadata;
     functionCall?: LLMFunctionCall;
     functionCallDelta?: LLMFunctionCallDelta;
-    /** The provider's own value, not normalized across providers; a usage chunk may still follow. */
+    /**
+     * `stop` or `tool_calls` in any case for an answer that ended by itself; anything else is the provider's own
+     * value for an answer that was cut. A usage chunk may still follow.
+     */
     finishReason?: string;
 }
 
@@ -224,6 +234,8 @@ export interface LLMProvider {
      * When the server answers with an error, the error thrown here and by the
      * other methods that reject for it carries the HTTP code in `status`. An
      * error reported inside a running stream has it when the server gives one.
+     * A model that declines to answer ends the stream with an `LLMRefusalError`
+     * where the service reports that apart from the answer.
      */
     generateContentStream(
         config: LLMProviderConfig,

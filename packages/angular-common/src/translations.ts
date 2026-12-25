@@ -86,6 +86,21 @@ export interface LLMTranslations {
         useChatTemplateKwargs: string;
         enableContextCache: string;
         enableContextCacheHint: string;
+        cacheTtl: string;
+        cacheTtlHour: string;
+        cacheTtlMinutes: string;
+        /** Below the choice of how long the cache is kept. */
+        cacheTtlHint: string;
+        /** Below the model, for one that takes only small answer schemas. */
+        smallFormatsOnlyHint: string;
+        /** Below the model; `{{input}}` and `{{output}}` are its prices per 1M tokens. */
+        modelPrice: string;
+        /** After `modelPrice`, for a model whose long prompts cost more; `{{tokens}}` is where they begin. */
+        modelLongPromptPrice: string;
+        /** Below the reasoning effort, for a model whose thinking cannot be turned off. */
+        alwaysThinks: string;
+        /** The entry of the reasoning effort that turns thinking off. */
+        thinkingOff: string;
         promptCache: string;
         persistSlot: string;
         persistSlotHint: string;
@@ -171,6 +186,15 @@ export const DEFAULT_LLM_TRANSLATIONS: LLMTranslations = {
         useChatTemplateKwargs: 'Use Chat Template Kwargs (OpenRouter/etc):',
         enableContextCache: 'Enable Context Cache:',
         enableContextCacheHint: 'Use Gemini explicit context caching (createCachedContent). Cuts per-turn input cost by reusing the uploaded knowledge base, but Google bills for cache storage by the hour.',
+        cacheTtl: 'Keep the prompt cached for:',
+        cacheTtlHour: '1 hour',
+        cacheTtlMinutes: '5 minutes',
+        cacheTtlHint: 'Counted from the last request that used it. Storing for an hour costs more once, and less overall when more than 5 minutes often pass between requests.',
+        smallFormatsOnlyHint: 'This model cannot be held to a complex answer format. It is then asked to follow the format, and can occasionally miss it.',
+        modelPrice: 'Input ${{input}}, output ${{output}} per 1M tokens (USD).',
+        modelLongPromptPrice: 'With more than {{tokens}} prompt tokens, the whole request costs ${{input}} and ${{output}}.',
+        alwaysThinks: 'This model always thinks.',
+        thinkingOff: 'Off',
         promptCache: 'Prompt Cache (Slot Save)',
         persistSlot: 'Persist Slot to Disk:',
         persistSlotHint: 'On: each generation that uses the prompt cache saves the slot to disk afterward, except a read-only one that continues an existing snapshot, and the slot is restored before that cache is used again. Requires starting llama-server with --slot-save-path <dir>; each saved file is as large as the conversation\'s state. Off: nothing is saved or restored; after another request has used the slot, switching back relies on the server\'s own RAM prompt cache.',
@@ -255,6 +279,15 @@ export const ZH_LLM_TRANSLATIONS: LLMTranslations = {
         useChatTemplateKwargs: '使用 Chat Template Kwargs (OpenRouter 等):',
         enableContextCache: '啟用內容快取:',
         enableContextCacheHint: '使用 Gemini 的明確內容快取 (createCachedContent)。重複使用已上傳的知識庫，降低每回合的輸入費用，但 Google 會按小時收快取儲存費。',
+        cacheTtl: '提示詞的快取保留多久：',
+        cacheTtlHour: '1 小時',
+        cacheTtlMinutes: '5 分鐘',
+        cacheTtlHint: '從最後一次用到它的請求算起。存 1 小時的那一次比較貴；兩次請求之間常常超過 5 分鐘的話，合計比較省。',
+        smallFormatsOnlyHint: '這個模型收不下太複雜的回答格式，那時改成請它照著寫，偶爾可能寫錯格式。',
+        modelPrice: '每 1M token：輸入 ${{input}}、輸出 ${{output}}（美元）。',
+        modelLongPromptPrice: '提示詞超過 {{tokens}} 個 token 時，整個請求改收 ${{input}} 與 ${{output}}。',
+        alwaysThinks: '這個模型一定會思考。',
+        thinkingOff: '關閉',
         promptCache: '提示詞快取 (Slot Save)',
         persistSlot: '把 slot 存到磁碟:',
         persistSlotHint: '開啟：使用提示詞快取的生成結束後，會把 slot 存到磁碟，再次使用那份快取前先還原；只讀取、接續既有快照的生成不會存。llama-server 啟動時要加 --slot-save-path <資料夾>；每個檔案和對話的狀態一樣大。關閉：不存也不還原；slot 被其他請求用過之後，切換回來只能靠伺服器自己的記憶體快取。',

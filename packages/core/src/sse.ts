@@ -2,7 +2,7 @@ import { reportedError } from './http-error.js';
 
 /**
  * Yields the payload of every `data: ` line of a server-sent event stream, `[DONE]` excluded.
- * A last line without a trailing newline is still read.
+ * A last line without a trailing newline is still read. A caller that stops before the end closes the connection.
  */
 export async function* readSseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
     const reader = body.getReader();
@@ -25,6 +25,7 @@ export async function* readSseData(body: ReadableStream<Uint8Array>): AsyncGener
             if (done) break;
         }
     } finally {
+        reader.cancel().catch(() => undefined);
         reader.releaseLock();
     }
 }

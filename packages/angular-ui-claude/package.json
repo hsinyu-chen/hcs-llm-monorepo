@@ -1,0 +1,24 @@
+{
+  "name": "@hcs/llm-angular-ui-claude",
+  "version": "1.0.0",
+  "description": "Angular UI for the Claude provider",
+  "dependencies": {
+    "@hcs/llm-provider-claude": "1.0.0"
+  },
+  "peerDependencies": {
+    "@angular/core": ">=16.0.0",
+    "@hcs/llm-core": "1.0.0",
+    "@hcs/llm-angular-common": "1.0.0"
+  },
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "author": "HCS Studio",
+  "license": "MIT"
+}

@@ -9,6 +9,9 @@ import { GeminiConfigComponent } from '@hcs/llm-angular-ui-gemini';
 import { OpenAIProvider, OpenAIResponsesProvider } from '@hcs/llm-provider-openai';
 import { OpenAIConfigComponent, OpenAIResponsesConfigComponent } from '@hcs/llm-angular-ui-openai';
 
+import { ClaudeProvider } from '@hcs/llm-provider-claude';
+import { ClaudeConfigComponent } from '@hcs/llm-angular-ui-claude';
+
 import { LlamaCppProvider } from '@hcs/llm-provider-llama-cpp';
 import { LlamaConfigComponent } from '@hcs/llm-angular-ui-llama-cpp';
 
@@ -49,7 +52,12 @@ export class AppComponent implements OnInit {
     this.registry.register(openaiResponses);
     this.registry.registerUIComponent(openaiResponses.settingsComponentId, OpenAIResponsesConfigComponent);
 
-    // 3. Register Llama.cpp
+    // 3. Register Claude
+    const claude = new ClaudeProvider();
+    this.registry.register(claude);
+    this.registry.registerUIComponent(claude.settingsComponentId, ClaudeConfigComponent);
+
+    // 4. Register Llama.cpp
     const llama = new LlamaCppProvider();
     this.registry.register(llama);
     this.registry.registerUIComponent(llama.settingsComponentId, LlamaConfigComponent);

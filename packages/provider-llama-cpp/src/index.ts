@@ -12,6 +12,7 @@ import {
     LLMCacheInfo,
     LLMProbeResult,
     LLMProbeSampling,
+    blankToUndefined,
     LLMHttpError,
     ChatCompletionChunk,
     StreamedToolCall,
@@ -195,23 +196,22 @@ function normalizeBaseUrl(baseUrl: string | undefined): string {
 }
 
 function extractConfig(config: LLMProviderConfig) {
-    const cleanStr = (val: any) => (typeof val === 'string' && val.trim() === '') ? undefined : val;
     const settings = config.additionalSettings || {};
 
     return {
         baseUrl: normalizeBaseUrl(config.baseUrl),
-        modelId: cleanStr(config.modelId) || 'local-model',
-        temperature: cleanStr(config.temperature) as number | undefined,
-        frequencyPenalty: cleanStr(config.frequency_penalty) as number | undefined,
-        presencePenalty: cleanStr(config.presence_penalty) as number | undefined,
-        maxOutputTokens: cleanStr(config.maxOutputTokens) as number | undefined,
-        inputPrice: cleanStr(config.inputPrice) as number | undefined,
-        cacheInputPrice: cleanStr(config.cacheInputPrice) as number | undefined,
-        outputPrice: cleanStr(config.outputPrice) as number | undefined,
-        topP: cleanStr(settings['topP']) as number | undefined,
-        topK: cleanStr(settings['topK']) as number | undefined,
-        minP: cleanStr(settings['minP']) as number | undefined,
-        repetitionPenalty: cleanStr(settings['repetitionPenalty']) as number | undefined,
+        modelId: blankToUndefined(config.modelId) || 'local-model',
+        temperature: blankToUndefined(config.temperature) as number | undefined,
+        frequencyPenalty: blankToUndefined(config.frequency_penalty) as number | undefined,
+        presencePenalty: blankToUndefined(config.presence_penalty) as number | undefined,
+        maxOutputTokens: blankToUndefined(config.maxOutputTokens) as number | undefined,
+        inputPrice: blankToUndefined(config.inputPrice) as number | undefined,
+        cacheInputPrice: blankToUndefined(config.cacheInputPrice) as number | undefined,
+        outputPrice: blankToUndefined(config.outputPrice) as number | undefined,
+        topP: blankToUndefined(settings['topP']) as number | undefined,
+        topK: blankToUndefined(settings['topK']) as number | undefined,
+        minP: blankToUndefined(settings['minP']) as number | undefined,
+        repetitionPenalty: blankToUndefined(settings['repetitionPenalty']) as number | undefined,
         enableThinking: (settings['enableThinking'] === undefined ? false : settings['enableThinking']) as boolean,
         reasoningEffort: resolveLlamaReasoningEffort(settings['reasoningEffort']),
         persistSlot: settings['enableCacheSlot'] !== false

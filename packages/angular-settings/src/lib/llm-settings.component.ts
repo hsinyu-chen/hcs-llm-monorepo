@@ -64,6 +64,7 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
         'gemini': 'Google Gemini',
         'openai': 'OpenAI-compatible (Chat Completions)',
         'openai-responses': 'OpenAI (Responses API)',
+        'claude': 'Claude (Anthropic)',
         'llama.cpp': 'Llama.cpp (Local)'
     };
 

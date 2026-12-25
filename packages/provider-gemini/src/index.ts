@@ -29,6 +29,7 @@ import {
 } from '@hcs/llm-core';
 import { EmptyEnumRestorer, restoreEmptyEnumArgs, rewriteEmptyEnums, rewriteToolParameters } from './empty-enum.js';
 import { probeModels } from './probe.js';
+import { isSchemaTooLarge, schemaMessage } from './schema-text.js';
 
 const GEMINI_4_HYDROGEN_ID = 'gemini-4-hydrogen';
 const GEMINI_3_FLASH_PREVIEW_ID = 'gemini-3-flash-preview';
@@ -74,6 +75,8 @@ export class GeminiProvider implements LLMProvider {
     settingsComponentId = 'gemini-settings';
 
     private readonly defaultTools: Tool[] = [];
+    /** Model id and schema of the requests the API refused to enforce. */
+    private readonly tooLargeSchemas = new Set<string>();
 
     private toGeminiContent(content: LLMContent): Content {
         return {
@@ -370,7 +373,7 @@ export class GeminiProvider implements LLMProvider {
     ): AsyncGenerator<LLMStreamChunk> {
         const geminiContents = contents.map(c => this.toGeminiContent(c));
         try {
-            const stream = await this.sendMessageStream(config, geminiContents, systemInstruction, genConfig);
+            const stream = await this.openStream(config, geminiContents, systemInstruction, genConfig);
 
             for await (const chunk of stream) {
                 genConfig.signal?.throwIfAborted();
@@ -415,6 +418,34 @@ export class GeminiProvider implements LLMProvider {
             genConfig.signal?.throwIfAborted();
             throw e;
         }
+    }
+
+    /** Asks in words for a schema that the API refuses to enforce, from its first refusal on. */
+    private async openStream(
+        providerConfig: LLMProviderConfig,
+        contents: Content[],
+        systemInstruction: string,
+        config: LLMGenerateConfig
+    ) {
+        const { responseSchema, tools } = config;
+        if (!responseSchema || tools?.length) return this.sendMessageStream(providerConfig, contents, systemInstruction, config);
+
+        const model = this.getModelId(providerConfig);
+        const key = `${model} ${JSON.stringify(responseSchema)}`;
+        if (!this.tooLargeSchemas.has(key)) {
+            try {
+                return await this.sendMessageStream(providerConfig, contents, systemInstruction, config);
+            } catch (e) {
+                if (!isSchemaTooLarge(e)) throw e;
+                if (!this.tooLargeSchemas.has(key)) console.warn(`[Gemini] ${model} cannot enforce a response schema of this size, so it is sent as text: the answer can break it.`);
+                this.tooLargeSchemas.add(key);
+            }
+        }
+        return this.sendMessageStream(providerConfig, [...contents, schemaMessage(responseSchema)], systemInstruction, {
+            ...config,
+            responseSchema: undefined,
+            responseMimeType: 'application/json'
+        });
     }
 
     getPreview(contents: LLMContent[]): LLMContent[] {

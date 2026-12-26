@@ -176,7 +176,7 @@ const PROPS_CACHE_TTL_MS = 10_000;
 const PROPS_CACHE_POST_RESOLVE_FLOOR_MS = 2_000;
 
 /** Thinking budget in tokens sent as `reasoning_budget_tokens` for each reasoning effort. */
-export const LLAMA_REASONING_BUDGETS = { low: 512, medium: 2048, high: 8192 } as const;
+export const LLAMA_REASONING_BUDGETS = { low: 512, medium: 4096, high: 8192 } as const;
 
 type LlamaReasoningEffort = keyof typeof LLAMA_REASONING_BUDGETS;
 

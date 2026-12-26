@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { GeminiProvider, DEFAULT_GEMINI_MODEL_ID } from '../dist/index.js';
+import { GeminiProvider, DEFAULT_GEMINI_MODEL_ID, resolveGeminiThinkingLevel } from '../dist/index.js';
 
 const STREAM_PATH = ':streamGenerateContent';
 const CACHE_PATH = '/cachedContents';
@@ -104,7 +104,7 @@ describe('GeminiProvider model list', () => {
 
     it('sends gemini-2.5-flash a thinking budget, not a level', async () => {
         assert.deepEqual(await thinkingConfig('gemini-2.5-flash', 'low'), { includeThoughts: true, thinkingBudget: 4096 });
-        assert.deepEqual(await thinkingConfig('gemini-2.5-flash'), { includeThoughts: true });
+        assert.deepEqual(await thinkingConfig('gemini-2.5-flash'), { includeThoughts: true, thinkingBudget: 4096 });
     });
 });
 
@@ -143,14 +143,28 @@ describe('GeminiProvider preview alias', () => {
 });
 
 describe('GeminiProvider thinking level', () => {
-    it('sends the first allowed level when none is stored', async () => {
-        assert.equal((await thinkingConfig('gemini-3-flash-preview')).thinkingLevel, 'MINIMAL');
-        assert.equal((await thinkingConfig('gemini-3.8-flash')).thinkingLevel, 'LOW');
-        assert.equal((await thinkingConfig('gemini-3.1-pro-preview')).thinkingLevel, 'LOW');
+    it('asks every listed model to think when no level is stored', async () => {
+        for (const { id, thinkingBudgetLevelMapping } of models()) {
+            assert.deepEqual(
+                await thinkingConfig(id),
+                { includeThoughts: true, ...(thinkingBudgetLevelMapping ? { thinkingBudget: 4096 } : { thinkingLevel: 'LOW' }) },
+                id
+            );
+        }
     });
 
-    it('sends LOW to Gemini 4 when no level is stored', async () => {
-        assert.equal((await thinkingConfig('gemini-4-hydrogen')).thinkingLevel, 'LOW');
+    it('sends a stored minimal to a model that allows it', async () => {
+        assert.equal((await thinkingConfig('gemini-3.5-flash-lite', 'minimal')).thinkingLevel, 'MINIMAL');
+    });
+
+    it('exports the rule the settings form follows', () => {
+        const model = id => models().find(m => m.id === id);
+        const stored = thinkingLevel => ({ additionalSettings: { thinkingLevel } });
+        assert.equal(resolveGeminiThinkingLevel({}, model('gemini-3.6-flash')), 'low');
+        assert.equal(resolveGeminiThinkingLevel({}, model('gemini-2.5-flash-lite')), 'low');
+        assert.equal(resolveGeminiThinkingLevel(stored('xhigh'), model('gemini-4-carbon')), 'high');
+        assert.equal(resolveGeminiThinkingLevel(stored('high'), undefined), undefined);
+        assert.equal(resolveGeminiThinkingLevel(stored('high'), { id: 'no-levels', name: 'No levels' }), undefined);
     });
 
     it('sends XHIGH to a model that allows it', async () => {
@@ -184,17 +198,13 @@ describe('GeminiProvider thinking level', () => {
 
     it('treats a stored string outside the five levels as unset', async () => {
         assert.equal((await thinkingConfig('gemini-3.8-flash', 'max')).thinkingLevel, 'LOW');
-        assert.equal((await thinkingConfig('gemini-3-flash-preview', 'max')).thinkingLevel, 'MINIMAL');
+        assert.equal((await thinkingConfig('gemini-3-flash-preview', 'max')).thinkingLevel, 'LOW');
+        assert.equal((await thinkingConfig('gemini-2.5-flash-lite', 'max')).thinkingBudget, 4096);
     });
 
     it('sends the budget for a stored level on a budget model', async () => {
         assert.deepEqual(await thinkingConfig('gemini-2.5-flash-lite', 'low'), { includeThoughts: true, thinkingBudget: 4096 });
         assert.deepEqual(await thinkingConfig('gemini-2.5-flash-lite', 'xhigh'), { includeThoughts: true, thinkingBudget: 24576 });
-    });
-
-    it('sends no budget on a budget model when no level is stored', async () => {
-        assert.deepEqual(await thinkingConfig('gemini-2.5-flash-lite'), { includeThoughts: true });
-        assert.deepEqual(await thinkingConfig('gemini-2.5-flash-lite', 'max'), { includeThoughts: true });
     });
 
     it('sends no thinking config for an id that is not listed', async () => {

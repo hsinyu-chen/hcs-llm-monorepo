@@ -34,6 +34,24 @@ import {
 /** Reasoning effort sent in chat_template_kwargs when the profile sets none. */
 export const OPENAI_DEFAULT_REASONING_EFFORT = 'low';
 
+export interface OpenAIChatTemplateKwargs {
+    enable_thinking: boolean;
+    reasoning_effort: string;
+}
+
+/**
+ * The `chat_template_kwargs` the profile sends, or undefined when it sends none and leaves thinking to the server.
+ * With them, thinking is on unless `enableThinking` is stored as `false`.
+ */
+export function resolveOpenAIChatTemplateKwargs(config: LLMProviderConfig): OpenAIChatTemplateKwargs | undefined {
+    const settings = config.additionalSettings;
+    if (!settings?.['useChatTemplateKwargs']) return undefined;
+    return {
+        enable_thinking: settings['enableThinking'] !== false,
+        reasoning_effort: String(blankToUndefined(settings['reasoningEffort']) ?? OPENAI_DEFAULT_REASONING_EFFORT)
+    };
+}
+
 /** This provider assumes no address: a key meant for another service must not go to OpenAI. */
 const NO_BASE_URL = `The OpenAI-compatible provider needs a base URL, for example ${OPENAI_BASE_URL}`;
 
@@ -62,8 +80,6 @@ export class OpenAIProvider implements LLMProvider {
     settingsComponentId = 'openai-settings';
 
     private extractConfig(config: LLMProviderConfig) {
-        const settings = config.additionalSettings || {};
-
         return {
             baseUrl: normalizeBaseUrl(config.baseUrl),
             apiKey: (config.apiKey ?? '').trim(),
@@ -72,9 +88,7 @@ export class OpenAIProvider implements LLMProvider {
             frequencyPenalty: blankToUndefined(config.frequency_penalty),
             presencePenalty: blankToUndefined(config.presence_penalty),
             maxOutputTokens: blankToUndefined(config.maxOutputTokens),
-            useChatTemplateKwargs: (settings['useChatTemplateKwargs'] === undefined ? false : settings['useChatTemplateKwargs']) as boolean,
-            enableThinking: (settings['enableThinking'] === undefined ? false : settings['enableThinking']) as boolean,
-            reasoningEffort: (settings['reasoningEffort'] === undefined ? OPENAI_DEFAULT_REASONING_EFFORT : settings['reasoningEffort']) as string
+            chatTemplateKwargs: resolveOpenAIChatTemplateKwargs(config)
         };
     }
 
@@ -244,12 +258,7 @@ export class OpenAIProvider implements LLMProvider {
                 },
             } : {}),
             // Top level of the body: the OpenAI Python SDK's `extra_body` argument is flattened there by the SDK.
-            ...(c.useChatTemplateKwargs ? {
-                chat_template_kwargs: {
-                    enable_thinking: c.enableThinking,
-                    reasoning_effort: c.reasoningEffort
-                }
-            } : {})
+            ...(c.chatTemplateKwargs ? { chat_template_kwargs: c.chatTemplateKwargs } : {})
         };
 
         const response = await fetch(`${baseUrl}/chat/completions`, {

@@ -2,7 +2,7 @@ import { Component, inject, computed, signal, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS, LLMPriceFieldsComponent } from '@hcs/llm-angular-common';
-import { GeminiProvider } from '@hcs/llm-provider-gemini';
+import { GeminiProvider, resolveGeminiThinkingLevel } from '@hcs/llm-provider-gemini';
 
 @Component({
   selector: 'hcs-gemini-config',
@@ -27,9 +27,8 @@ import { GeminiProvider } from '@hcs/llm-provider-gemini';
       @if (supportsThinking()) {
         <div class="form-group">
           <label for="thinkingLevel">{{ i18n().settings.reasoningEffort }}</label>
-          <select id="thinkingLevel"
-                  [(ngModel)]="config.settings.additionalSettings!['thinkingLevel']"
-                  (ngModelChange)="configChanged.emit()">
+          <select id="thinkingLevel" [ngModel]="thinkingLevel()"
+                  (ngModelChange)="config.settings.additionalSettings!['thinkingLevel'] = $event; configChanged.emit()">
             @for (level of thinkingLevels(); track level) {
               <option [value]="level">{{level}}</option>
             }
@@ -104,15 +103,16 @@ export class GeminiConfigComponent {
     this.configChanged.emit();
   }
 
-  thinkingLevels = computed(() => {
-    const selectedModel = this.models().find(m => m.id === this.modelId());
-    return selectedModel?.allowedThinkingLevels ?? ['minimal', 'low', 'medium', 'high'];
-  });
+  private selectedModel = computed(() => this.models().find(m => m.id === this.modelId()));
 
-  supportsThinking = computed(() => {
-    const selectedModel = this.models().find(m => m.id === this.modelId());
-    return selectedModel?.supportsThinking ?? false;
-  });
+  thinkingLevels = computed(() => this.selectedModel()?.allowedThinkingLevels ?? ['minimal', 'low', 'medium', 'high']);
+
+  supportsThinking = computed(() => this.selectedModel()?.supportsThinking ?? false);
+
+  /** Read on every check, since the form writes the profile's settings in place. */
+  thinkingLevel() {
+    return resolveGeminiThinkingLevel(this.config.settings, this.selectedModel());
+  }
 
   // Hiding the switch keeps the stored enableCache, which applies again once a model with explicit caching is selected.
   supportsContextCaching = computed(() =>

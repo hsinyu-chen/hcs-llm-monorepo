@@ -2,7 +2,7 @@ import { Component, inject, output, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS, LLMModelFieldComponent, LLMPriceFieldsComponent } from '@hcs/llm-angular-common';
-import { OPENAI_DEFAULT_REASONING_EFFORT, OPENAI_MODEL_PRESETS, OpenAIProvider } from '@hcs/llm-provider-openai';
+import { OPENAI_MODEL_PRESETS, OpenAIProvider, resolveOpenAIChatTemplateKwargs } from '@hcs/llm-provider-openai';
 
 export * from './responses-config.js';
 
@@ -69,16 +69,17 @@ export * from './responses-config.js';
         <input id="openaiUseChatTemplateKwargs" type="checkbox" [(ngModel)]="config.settings.additionalSettings!['useChatTemplateKwargs']" (ngModelChange)="configChanged.emit()">
       </div>
 
-      @if (config.settings.additionalSettings!['useChatTemplateKwargs']) {
+      @if (chatTemplateKwargs(); as kwargs) {
         <div class="extra-kwargs-panel">
           <div class="form-group-toggle">
             <label for="openaiEnableThinking">{{ i18n().settings.enableThinking }}</label>
-            <input id="openaiEnableThinking" type="checkbox" [(ngModel)]="config.settings.additionalSettings!['enableThinking']" (ngModelChange)="configChanged.emit()">
+            <input id="openaiEnableThinking" type="checkbox" [ngModel]="kwargs.enable_thinking"
+                   (ngModelChange)="config.settings.additionalSettings!['enableThinking'] = $event; configChanged.emit()">
           </div>
-          @if (config.settings.additionalSettings!['enableThinking']) {
+          @if (kwargs.enable_thinking) {
             <div class="form-group">
               <label for="openaiReasoningEffort">{{ i18n().settings.reasoningEffort }}</label>
-              <select id="openaiReasoningEffort" [ngModel]="config.settings.additionalSettings!['reasoningEffort'] ?? defaultReasoningEffort"
+              <select id="openaiReasoningEffort" [ngModel]="kwargs.reasoning_effort"
                       (ngModelChange)="config.settings.additionalSettings!['reasoningEffort'] = $event; configChanged.emit()">
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
@@ -99,7 +100,6 @@ export class OpenAIConfigComponent {
   private customTranslations = inject(LLM_TRANSLATIONS, { optional: true });
   public i18n = computed(() => this.customTranslations || DEFAULT_LLM_TRANSLATIONS);
 
-  readonly defaultReasoningEffort = OPENAI_DEFAULT_REASONING_EFFORT;
   readonly presets = OPENAI_MODEL_PRESETS;
 
   readonly provider = new OpenAIProvider();
@@ -108,6 +108,11 @@ export class OpenAIConfigComponent {
     if (!this.config.settings.additionalSettings) {
       this.config.settings.additionalSettings = {};
     }
+  }
+
+  /** Read on every check, since the form writes the profile's settings in place. */
+  chatTemplateKwargs() {
+    return resolveOpenAIChatTemplateKwargs(this.config.settings);
   }
 
   applyPreset(event: any) {

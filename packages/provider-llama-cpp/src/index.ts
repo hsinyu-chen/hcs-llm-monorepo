@@ -189,6 +189,13 @@ export function resolveLlamaReasoningEffort(value: unknown): keyof typeof LLAMA_
         : LLAMA_DEFAULT_REASONING_EFFORT;
 }
 
+/** The reasoning effort the profile sends, or undefined when it turns thinking off, which only a stored
+ *  `enableThinking: false` does. */
+export function resolveLlamaThinking(config: LLMProviderConfig): keyof typeof LLAMA_REASONING_BUDGETS | undefined {
+    const settings = config.additionalSettings;
+    return settings?.['enableThinking'] === false ? undefined : resolveLlamaReasoningEffort(settings?.['reasoningEffort']);
+}
+
 /** The server root: llama-server serves /props, /tokenize and /slots there and
  *  the chat endpoint under /v1, so a pasted OpenAI-style `…/v1` URL is accepted too. */
 function normalizeBaseUrl(baseUrl: string | undefined): string {
@@ -213,8 +220,7 @@ function extractConfig(config: LLMProviderConfig) {
         topK: blankToUndefined(settings['topK']) as number | undefined,
         minP: blankToUndefined(settings['minP']) as number | undefined,
         repetitionPenalty: blankToUndefined(settings['repetitionPenalty']) as number | undefined,
-        enableThinking: (settings['enableThinking'] === undefined ? false : settings['enableThinking']) as boolean,
-        reasoningEffort: resolveLlamaReasoningEffort(settings['reasoningEffort']),
+        thinking: resolveLlamaThinking(config),
         persistSlot: settings['enableCacheSlot'] !== false
     };
 }
@@ -654,8 +660,8 @@ export class LlamaCppProvider implements LLMProvider {
             ...(c.minP != null ? { min_p: c.minP } : {}),
             // llama-server's sampling field is `repeat_penalty`; it has no `repetition_penalty` alias.
             ...(c.repetitionPenalty != null ? { repeat_penalty: c.repetitionPenalty } : {}),
-            chat_template_kwargs: { enable_thinking: c.enableThinking },
-            ...(c.enableThinking ? { reasoning_budget_tokens: LLAMA_REASONING_BUDGETS[c.reasoningEffort] } : {})
+            chat_template_kwargs: { enable_thinking: c.thinking !== undefined },
+            ...(c.thinking ? { reasoning_budget_tokens: LLAMA_REASONING_BUDGETS[c.thinking] } : {})
         };
     }
 

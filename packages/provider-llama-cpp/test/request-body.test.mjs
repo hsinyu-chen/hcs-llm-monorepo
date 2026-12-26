@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { LLAMA_DEFAULT_REASONING_EFFORT, LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort } from '../dist/index.js';
+import { LLAMA_DEFAULT_REASONING_EFFORT, LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort, resolveLlamaThinking } from '../dist/index.js';
 
 const BASE_URL = 'http://llama.test';
 
@@ -100,9 +100,13 @@ describe('LlamaCppProvider request body', () => {
         }
     });
 
-    it('sends enable_thinking in chat_template_kwargs', async () => {
-        assert.deepEqual((await generate({ enableThinking: true })).body.chat_template_kwargs, { enable_thinking: true });
-        assert.deepEqual((await generate()).body.chat_template_kwargs, { enable_thinking: false });
+    it('turns thinking on unless the profile stores false', async () => {
+        for (const enableThinking of [undefined, null, '', true]) {
+            const { body } = await generate(enableThinking === undefined ? {} : { enableThinking });
+            assert.deepEqual(body.chat_template_kwargs, { enable_thinking: true }, String(enableThinking));
+            assert.equal(body.reasoning_budget_tokens, 2048, String(enableThinking));
+        }
+        assert.deepEqual((await generate({ enableThinking: false })).body.chat_template_kwargs, { enable_thinking: false });
     });
 
     it('sends reasoning_budget_tokens for each reasoning effort when thinking is on', async () => {
@@ -128,18 +132,17 @@ describe('LlamaCppProvider request body', () => {
         }
     });
 
-    it('defaults reasoning_budget_tokens to the medium effort when thinking is on', async () => {
-        const { body } = await generate({ enableThinking: true });
-        assert.equal(body.reasoning_budget_tokens, 2048);
+    it('sends no reasoning budget when thinking is off', async () => {
+        const { body } = await generate({ enableThinking: false, reasoningEffort: 'high' });
+        for (const key of ['reasoning_budget_tokens', 'thinking_budget_tokens', 'reasoning_budget']) {
+            assert.equal(key in body, false, key);
+        }
     });
 
-    it('sends no reasoning budget when thinking is off', async () => {
-        for (const settings of [{}, { enableThinking: false, reasoningEffort: 'high' }]) {
-            const { body } = await generate(settings);
-            for (const key of ['reasoning_budget_tokens', 'thinking_budget_tokens', 'reasoning_budget']) {
-                assert.equal(key in body, false, key);
-            }
-        }
+    it('exports the rule the settings form follows', () => {
+        assert.equal(resolveLlamaThinking({}), LLAMA_DEFAULT_REASONING_EFFORT);
+        assert.equal(resolveLlamaThinking({ additionalSettings: { reasoningEffort: 'high' } }), 'high');
+        assert.equal(resolveLlamaThinking({ additionalSettings: { enableThinking: false, reasoningEffort: 'high' } }), undefined);
     });
 
     it('sends a json_schema response_format for a response schema', async () => {

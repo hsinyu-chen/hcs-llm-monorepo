@@ -33,6 +33,9 @@ interface TestStatus {
 
 type NativeToolCallsChoice = 'auto' | 'yes' | 'no';
 
+/** Long enough for a model on a slow computer to think before its greeting. */
+const CONNECTION_TEST_TIMEOUT_MS = 60_000;
+
 // These would normally be imported from the provider-ui packages
 // If we haven't created them yet, we'll need to define where they come from.
 // For now, I'll assume they will be provided via a registry or injected.
@@ -302,13 +305,13 @@ export class LLMSettingsComponent implements OnInit, OnDestroy {
                 config.settings,
                 [{ role: 'user', parts: [{ text: 'Hello, are you alive? Please reply with a short greeting.' }] }],
                 'You are a testing assistant.',
-                { signal: AbortSignal.timeout(10000) }
+                { signal: AbortSignal.timeout(CONNECTION_TEST_TIMEOUT_MS) }
             );
 
             let result = '';
             for await (const chunk of stream) {
                 if (!isShown()) return;
-                if (chunk.text) {
+                if (chunk.text && !chunk.thought) {
                     result += chunk.text;
                     this.testResponse.set(result);
                 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { OpenAIProvider, OpenAIResponsesProvider, OPENAI_DEFAULT_REASONING_EFFORT } from '../dist/index.js';
+import { OpenAIProvider, OpenAIResponsesProvider, OPENAI_DEFAULT_REASONING_EFFORT, resolveOpenAIChatTemplateKwargs } from '../dist/index.js';
 
 const BASE_URL = 'http://openai.test/v1';
 
@@ -117,10 +117,26 @@ describe('OpenAIProvider request body', () => {
         assert.equal('extra_body' in body, false);
     });
 
-    it('defaults chat_template_kwargs to thinking off and low effort', async () => {
-        const { body } = await generate({ useChatTemplateKwargs: true });
+    it('defaults chat_template_kwargs to thinking on and low effort', async () => {
         assert.equal(OPENAI_DEFAULT_REASONING_EFFORT, 'low');
-        assert.deepEqual(body.chat_template_kwargs, { enable_thinking: false, reasoning_effort: OPENAI_DEFAULT_REASONING_EFFORT });
+        for (const blank of [undefined, null, '']) {
+            const { body } = await generate({ useChatTemplateKwargs: true, enableThinking: blank, reasoningEffort: blank });
+            assert.deepEqual(body.chat_template_kwargs, { enable_thinking: true, reasoning_effort: OPENAI_DEFAULT_REASONING_EFFORT }, String(blank));
+        }
+    });
+
+    it('turns thinking off for a stored false', async () => {
+        const { body } = await generate({ useChatTemplateKwargs: true, enableThinking: false });
+        assert.equal(body.chat_template_kwargs.enable_thinking, false);
+    });
+
+    it('exports the rule the settings form follows', () => {
+        assert.equal(resolveOpenAIChatTemplateKwargs({}), undefined);
+        assert.equal(resolveOpenAIChatTemplateKwargs({ additionalSettings: { enableThinking: true } }), undefined);
+        assert.deepEqual(
+            resolveOpenAIChatTemplateKwargs({ additionalSettings: { useChatTemplateKwargs: true, reasoningEffort: 'high' } }),
+            { enable_thinking: true, reasoning_effort: 'high' }
+        );
     });
 
     it('sends no chat_template_kwargs when useChatTemplateKwargs is off', async () => {

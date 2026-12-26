@@ -43,7 +43,10 @@ interface GeminiModelDefinition extends LLMModelDefinition {
 }
 
 const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const;
-type GeminiThinkingLevel = typeof THINKING_LEVELS[number];
+export type GeminiThinkingLevel = typeof THINKING_LEVELS[number];
+
+/** Not the lowest level: with `minimal` a model mostly answers without thinking. */
+const DEFAULT_THINKING_LEVEL: GeminiThinkingLevel = 'low';
 
 type GeminiSdk = typeof import('./sdk.js');
 
@@ -65,6 +68,17 @@ const PREVIEW_SUFFIX = /-preview(?:-\d{2}-\d{4})?$/;
 function parseThinkingLevel(value: unknown): GeminiThinkingLevel | undefined {
     if (typeof value !== 'string') return undefined;
     return THINKING_LEVELS.find(level => level === value.toLowerCase());
+}
+
+/**
+ * The thinking level the profile sends to `model`, for a budget model the one its budget stands for: the stored level,
+ * or low when none or an unknown one is stored, as the nearest the model allows. Undefined for a model without levels,
+ * which is sent none.
+ */
+export function resolveGeminiThinkingLevel(config: LLMProviderConfig, model: LLMModelDefinition | undefined): GeminiThinkingLevel | undefined {
+    const budgets = model?.thinkingBudgetLevelMapping;
+    const allowed = budgets ? Object.keys(budgets) : model?.allowedThinkingLevels ?? [];
+    return nearestLevel(THINKING_LEVELS, parseThinkingLevel(config.additionalSettings?.['thinkingLevel']) ?? DEFAULT_THINKING_LEVEL, allowed);
 }
 
 function thinkingLevelRange(from: GeminiThinkingLevel, to: GeminiThinkingLevel): string[] {
@@ -275,7 +289,7 @@ export class GeminiProvider implements LLMProvider {
                 })
             },
             {
-                // Routed to gemini-3.5-flash-lite from 2026-12-01; until then the endpoint rejects thinkingLevel for this id.
+                // The API answers this id with gemini-3.5-flash-lite, which takes the budgets too.
                 id: 'gemini-2.5-flash',
                 name: 'Gemini 2.5 Flash (routed to Gemini 3.5 Flash-Lite)',
                 contextSize,
@@ -310,18 +324,11 @@ export class GeminiProvider implements LLMProvider {
         return stable && { ...stable, id: modelId, name: modelId };
     }
 
-    /** An unset or unknown stored level is the model's first allowed level, or no budget for a budget model; another level becomes the nearest allowed one. */
-    private thinkingConfig(sdk: GeminiSdk, model: LLMModelDefinition, storedLevel: unknown): ThinkingConfig {
-        const requested = parseThinkingLevel(storedLevel);
+    private thinkingConfig(sdk: GeminiSdk, config: LLMProviderConfig, model: LLMModelDefinition): ThinkingConfig {
+        const level = resolveGeminiThinkingLevel(config, model);
+        if (!level) return { includeThoughts: true };
         const budgets = model.thinkingBudgetLevelMapping;
-        if (budgets) {
-            const level = requested && nearestLevel(THINKING_LEVELS, requested, Object.keys(budgets));
-            return level ? { includeThoughts: true, thinkingBudget: budgets[level] } : { includeThoughts: true };
-        }
-        const allowed = model.allowedThinkingLevels ?? [];
-        const level = requested ? nearestLevel(THINKING_LEVELS, requested, allowed) : parseThinkingLevel(allowed[0]);
-        const thinkingLevel = level && sdk.SDK_THINKING_LEVELS[level];
-        return thinkingLevel ? { includeThoughts: true, thinkingLevel } : { includeThoughts: true };
+        return { includeThoughts: true, ...(budgets ? { thinkingBudget: budgets[level] } : { thinkingLevel: sdk.SDK_THINKING_LEVELS[level] }) };
     }
 
     getDefaultModelId(): string {
@@ -487,7 +494,7 @@ export class GeminiProvider implements LLMProvider {
         // Penalties are never sent: every listed model rejects them.
 
         if (currentModel?.supportsThinking) {
-            generationConfig.thinkingConfig = this.thinkingConfig(sdk, currentModel, providerConfig.additionalSettings?.['thinkingLevel']);
+            generationConfig.thinkingConfig = this.thinkingConfig(sdk, providerConfig, currentModel);
         }
 
         if (systemInstruction && !cachedContentName) {

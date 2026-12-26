@@ -2,7 +2,7 @@ import { Component, inject, output, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS, LLMPriceFieldsComponent } from '@hcs/llm-angular-common';
-import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort } from '@hcs/llm-provider-llama-cpp';
+import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaThinking } from '@hcs/llm-provider-llama-cpp';
 
 @Component({
   selector: 'hcs-llama-config',
@@ -91,15 +91,16 @@ import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort 
       <div class="advanced-divider">{{ i18n().settings.reasoning }}</div>
       <div class="form-group-toggle">
           <label for="llamaEnableThinking">{{ i18n().settings.enableThinking }}</label>
-          <input id="llamaEnableThinking" type="checkbox" [(ngModel)]="config.settings.additionalSettings!['enableThinking']" (ngModelChange)="configChanged.emit()">
+          <input id="llamaEnableThinking" type="checkbox" [ngModel]="thinking() !== undefined"
+                 (ngModelChange)="config.settings.additionalSettings!['enableThinking'] = $event; configChanged.emit()">
       </div>
-      @if (config.settings.additionalSettings!['enableThinking']) {
+      @if (thinking(); as effort) {
         <div class="form-group">
             <label for="llamaReasoningEffort">{{ i18n().settings.reasoningBudget }}</label>
-            <select id="llamaReasoningEffort" [ngModel]="resolveReasoningEffort(config.settings.additionalSettings!['reasoningEffort'])"
+            <select id="llamaReasoningEffort" [ngModel]="effort"
                     (ngModelChange)="config.settings.additionalSettings!['reasoningEffort'] = $event; configChanged.emit()">
-                @for (effort of reasoningEfforts; track effort.value) {
-                    <option [value]="effort.value">{{ effort.label }}</option>
+                @for (option of reasoningEfforts; track option.value) {
+                    <option [value]="option.value">{{ option.label }}</option>
                 }
             </select>
         </div>
@@ -122,7 +123,6 @@ export class LlamaConfigComponent {
   private customTranslations = inject(LLM_TRANSLATIONS, { optional: true });
   public i18n = computed(() => this.customTranslations || DEFAULT_LLM_TRANSLATIONS);
 
-  readonly resolveReasoningEffort = resolveLlamaReasoningEffort;
   readonly reasoningEfforts = Object.entries(LLAMA_REASONING_BUDGETS).map(([value, budget]) => ({
     value,
     label: `${value[0].toUpperCase()}${value.slice(1)} (${budget})`
@@ -135,6 +135,11 @@ export class LlamaConfigComponent {
     if (!this.config.settings.additionalSettings) {
       this.config.settings.additionalSettings = {};
     }
+  }
+
+  /** Read on every check, since the form writes the profile's settings in place. */
+  thinking() {
+    return resolveLlamaThinking(this.config.settings);
   }
 
   async refreshModel() {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { LLAMA_DEFAULT_REASONING_EFFORT, LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaReasoningEffort, resolveLlamaThinking } from '../dist/index.js';
+import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaThinking } from '../dist/index.js';
 
 const BASE_URL = 'http://llama.test';
 
@@ -118,17 +118,17 @@ describe('LlamaCppProvider request body', () => {
         }
     });
 
-    it('exports the budget table and the medium default', () => {
+    it('exports the budget table', () => {
         assert.deepEqual(LLAMA_REASONING_BUDGETS, { low: 512, medium: 2048, high: 8192 });
-        assert.equal(LLAMA_DEFAULT_REASONING_EFFORT, 'medium');
     });
 
-    it('resolves each tier to itself and any other value to the default', () => {
+    it('resolves each tier to itself and any other value to medium', () => {
+        const resolve = reasoningEffort => resolveLlamaThinking({ additionalSettings: { reasoningEffort } });
         for (const effort of ['low', 'medium', 'high']) {
-            assert.equal(resolveLlamaReasoningEffort(effort), effort);
+            assert.equal(resolve(effort), effort);
         }
         for (const value of [undefined, null, '', 'minimal', 'toString', 2048]) {
-            assert.equal(resolveLlamaReasoningEffort(value), LLAMA_DEFAULT_REASONING_EFFORT, String(value));
+            assert.equal(resolve(value), 'medium', String(value));
         }
     });
 
@@ -140,8 +140,7 @@ describe('LlamaCppProvider request body', () => {
     });
 
     it('exports the rule the settings form follows', () => {
-        assert.equal(resolveLlamaThinking({}), LLAMA_DEFAULT_REASONING_EFFORT);
-        assert.equal(resolveLlamaThinking({ additionalSettings: { reasoningEffort: 'high' } }), 'high');
+        assert.equal(resolveLlamaThinking({}), 'medium');
         assert.equal(resolveLlamaThinking({ additionalSettings: { enableThinking: false, reasoningEffort: 'high' } }), undefined);
     });
 

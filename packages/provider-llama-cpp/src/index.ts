@@ -178,22 +178,19 @@ const PROPS_CACHE_POST_RESOLVE_FLOOR_MS = 2_000;
 /** Thinking budget in tokens sent as `reasoning_budget_tokens` for each reasoning effort. */
 export const LLAMA_REASONING_BUDGETS = { low: 512, medium: 2048, high: 8192 } as const;
 
-/** Reasoning effort used when the profile sets none, or one that is not in `LLAMA_REASONING_BUDGETS`. */
-export const LLAMA_DEFAULT_REASONING_EFFORT: keyof typeof LLAMA_REASONING_BUDGETS = 'medium';
+type LlamaReasoningEffort = keyof typeof LLAMA_REASONING_BUDGETS;
 
-/** The reasoning effort a stored `reasoningEffort` value stands for: a key of
- *  `LLAMA_REASONING_BUDGETS` as is, anything else `LLAMA_DEFAULT_REASONING_EFFORT`. */
-export function resolveLlamaReasoningEffort(value: unknown): keyof typeof LLAMA_REASONING_BUDGETS {
-    return typeof value === 'string' && Object.hasOwn(LLAMA_REASONING_BUDGETS, value)
-        ? value as keyof typeof LLAMA_REASONING_BUDGETS
-        : LLAMA_DEFAULT_REASONING_EFFORT;
-}
+/** Used when the profile sets no reasoning effort, or one that is not in `LLAMA_REASONING_BUDGETS`. */
+const DEFAULT_REASONING_EFFORT: LlamaReasoningEffort = 'medium';
 
 /** The reasoning effort the profile sends, or undefined when it turns thinking off, which only a stored
  *  `enableThinking: false` does. */
-export function resolveLlamaThinking(config: LLMProviderConfig): keyof typeof LLAMA_REASONING_BUDGETS | undefined {
-    const settings = config.additionalSettings;
-    return settings?.['enableThinking'] === false ? undefined : resolveLlamaReasoningEffort(settings?.['reasoningEffort']);
+export function resolveLlamaThinking(config: LLMProviderConfig): LlamaReasoningEffort | undefined {
+    const { enableThinking, reasoningEffort } = config.additionalSettings ?? {};
+    if (enableThinking === false) return undefined;
+    return typeof reasoningEffort === 'string' && Object.hasOwn(LLAMA_REASONING_BUDGETS, reasoningEffort)
+        ? reasoningEffort as LlamaReasoningEffort
+        : DEFAULT_REASONING_EFFORT;
 }
 
 /** The server root: llama-server serves /props, /tokenize and /slots there and

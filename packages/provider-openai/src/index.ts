@@ -32,7 +32,7 @@ import {
 } from './shared.js';
 
 /** Reasoning effort sent in chat_template_kwargs when the profile sets none. */
-export const OPENAI_DEFAULT_REASONING_EFFORT = 'low';
+const DEFAULT_REASONING_EFFORT = 'low';
 
 export interface OpenAIChatTemplateKwargs {
     enable_thinking: boolean;
@@ -48,7 +48,7 @@ export function resolveOpenAIChatTemplateKwargs(config: LLMProviderConfig): Open
     if (!settings?.['useChatTemplateKwargs']) return undefined;
     return {
         enable_thinking: settings['enableThinking'] !== false,
-        reasoning_effort: String(blankToUndefined(settings['reasoningEffort']) ?? OPENAI_DEFAULT_REASONING_EFFORT)
+        reasoning_effort: String(blankToUndefined(settings['reasoningEffort']) ?? DEFAULT_REASONING_EFFORT)
     };
 }
 

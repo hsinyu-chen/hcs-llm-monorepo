@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { OpenAIProvider, OpenAIResponsesProvider, OPENAI_DEFAULT_REASONING_EFFORT, resolveOpenAIChatTemplateKwargs } from '../dist/index.js';
+import { OpenAIProvider, OpenAIResponsesProvider, resolveOpenAIChatTemplateKwargs } from '../dist/index.js';
 
 const BASE_URL = 'http://openai.test/v1';
 
@@ -118,10 +118,9 @@ describe('OpenAIProvider request body', () => {
     });
 
     it('defaults chat_template_kwargs to thinking on and low effort', async () => {
-        assert.equal(OPENAI_DEFAULT_REASONING_EFFORT, 'low');
         for (const blank of [undefined, null, '']) {
             const { body } = await generate({ useChatTemplateKwargs: true, enableThinking: blank, reasoningEffort: blank });
-            assert.deepEqual(body.chat_template_kwargs, { enable_thinking: true, reasoning_effort: OPENAI_DEFAULT_REASONING_EFFORT }, String(blank));
+            assert.deepEqual(body.chat_template_kwargs, { enable_thinking: true, reasoning_effort: 'low' }, String(blank));
         }
     });
 

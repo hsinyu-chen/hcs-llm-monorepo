@@ -127,3 +127,7 @@ providers: [
   { provide: ILLMStorage, useClass: MyCustomStorage }
 ]
 ```
+
+## License
+
+[MIT](LICENSE)

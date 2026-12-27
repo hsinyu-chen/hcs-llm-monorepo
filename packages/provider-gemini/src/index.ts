@@ -22,6 +22,7 @@ import {
     LLMStreamChunk,
     LLMModelDefinition,
     LLMCacheInfo,
+    assertImagesSendable,
     editText,
     toolCallCapabilities,
     nearestLevel,
@@ -93,11 +94,12 @@ export class GeminiProvider implements LLMProvider {
     /** Model id and schema of the requests the API refused to enforce. */
     private readonly tooLargeSchemas = new Set<string>();
 
-    private toGeminiContent(content: LLMContent): Content {
-        return {
-            role: content.role === 'system' ? 'user' : content.role,
-            parts: content.parts.map(p => this.toGeminiPart(p))
-        };
+    private toGeminiContents(contents: LLMContent[]): Content[] {
+        assertImagesSendable(contents);
+        return contents.map(({ role, parts }) => ({
+            role: role === 'system' ? 'user' : role,
+            parts: parts.map(p => this.toGeminiPart(p))
+        }));
     }
 
     private toGeminiPart(part: LLMPart): Part {
@@ -118,10 +120,12 @@ export class GeminiProvider implements LLMProvider {
                 response: part.functionResponse.response
             };
         }
+        if (part.image) result.inlineData = { mimeType: part.image.mimeType, data: part.image.data };
         return result as Part;
     }
 
     getCapabilities(config?: LLMProviderConfig): LLMProviderCapabilities {
+        const modelId = this.getModelId(config ?? {});
         return {
             supportsContextCaching: config ? this.hasExplicitCache(this.getModelId(config)) : true,
             supportsThinking: true,
@@ -129,6 +133,8 @@ export class GeminiProvider implements LLMProvider {
             isLocalProvider: false,
             supportsSpeedMetrics: false,
             cacheBakesContent: true,
+            // Every listed model takes images.
+            ...(this.listModels(modelId).some(m => m.id === modelId) ? { supportsImageInput: true } : {}),
             ...toolCallCapabilities(config, true)
         };
     }
@@ -379,7 +385,7 @@ export class GeminiProvider implements LLMProvider {
         systemInstruction: string,
         genConfig: LLMGenerateConfig
     ): AsyncGenerator<LLMStreamChunk> {
-        const geminiContents = contents.map(c => this.toGeminiContent(c));
+        const geminiContents = this.toGeminiContents(contents);
         try {
             const stream = await this.openStream(config, geminiContents, systemInstruction, genConfig);
 
@@ -526,7 +532,7 @@ export class GeminiProvider implements LLMProvider {
     async countTokens(config: LLMProviderConfig, model: string, contents: LLMContent[]): Promise<number> {
         // The SDK throws on an empty list.
         if (contents.length === 0) return 0;
-        const geminiContents = contents.map(c => this.toGeminiContent(c));
+        const geminiContents = this.toGeminiContents(contents);
         const client = await this.getClient(config);
         const { totalTokens } = await client.models.countTokens({ model, contents: geminiContents });
         if (totalTokens === undefined) throw new Error('Gemini answered with no token count');
@@ -539,7 +545,7 @@ export class GeminiProvider implements LLMProvider {
         const params: CreateCachedContentParameters = {
             model: modelId,
             config: {
-                contents: contents.map(c => this.toGeminiContent(c)),
+                contents: this.toGeminiContents(contents),
                 systemInstruction: { parts: [{ text: systemInstruction }] },
                 tools: this.defaultTools,
                 ttl: ttlSeconds + ' s'

@@ -43,6 +43,34 @@ async function generate(additionalSettings = {}, generateConfig = {}, configOver
     return { request: chatRequests[0], body: chatRequests[0].body, chunks };
 }
 
+describe('OpenAIProvider images', () => {
+    const contents = [{ role: 'user', parts: [{ image: { mimeType: 'image/png', data: 'UE5H' } }, { text: 'Look.' }] }];
+    const provider = new OpenAIProvider();
+
+    it('sends an image as a data URL', async () => {
+        chatRequests = [];
+        for await (const chunk of provider.generateContentStream({ baseUrl: BASE_URL }, contents, '', {})) void chunk;
+        assert.deepEqual(chatRequests[0].body.messages, [{
+            role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,UE5H' } }, { type: 'text', text: 'Look.' }]
+        }]);
+    });
+
+    it('rejects an image that cannot be sent without a request', async () => {
+        chatRequests = [];
+        const run = provider.generateContentStream({ baseUrl: BASE_URL }, [{ role: 'model', parts: contents[0].parts }], '', {});
+        await assert.rejects(run.next(), /user message/);
+        assert.equal(chatRequests.length, 0);
+    });
+
+    it('rejects a count of images, which it can only estimate for text', async () => {
+        await assert.rejects(provider.countTokens({}, 'test-model', contents), /cannot count/);
+    });
+
+    it('cannot tell whether a model takes images', () => {
+        assert.equal('supportsImageInput' in provider.getCapabilities({ baseUrl: BASE_URL, modelId: 'test-model' }), false);
+    });
+});
+
 describe('OpenAIProvider request body', () => {
     it('posts to the chat completions endpoint with the API key', async () => {
         const { request } = await generate();

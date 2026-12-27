@@ -1,5 +1,5 @@
-import type { ContentBlockParam, RedactedThinkingBlockParam, ThinkingBlockParam } from '@anthropic-ai/sdk/resources/messages';
-import { LLMContent, LLMPart, pairToolCallIds, toolResultPayload, withoutThoughtSignatures } from '@hcs/llm-core';
+import type { ContentBlockParam, ImageBlockParam, RedactedThinkingBlockParam, ThinkingBlockParam } from '@anthropic-ai/sdk/resources/messages';
+import { assertImagesSendable, LLMContent, LLMImage, LLMPart, pairToolCallIds, toolResultPayload, withoutThoughtSignatures } from '@hcs/llm-core';
 
 export interface ClaudeMessage {
     role: 'user' | 'assistant';
@@ -26,7 +26,7 @@ function toolUseId(id: string): string {
 }
 
 function isSent(part: LLMPart): boolean {
-    return !!part.functionCall || !!part.functionResponse || (!part.thought && !!part.text?.trim());
+    return !!part.functionCall || !!part.functionResponse || !!part.image || (!part.thought && !!part.text?.trim());
 }
 
 /**
@@ -50,18 +50,24 @@ function mergeSameRole(contents: LLMContent[]): LLMContent[] {
     return merged;
 }
 
+export function imageBlock({ mimeType, data }: LLMImage): ImageBlockParam {
+    return { type: 'image', source: { type: 'base64', media_type: mimeType, data } };
+}
+
 function userBlocks(parts: LLMPart[]): ContentBlockParam[] {
     const results: ContentBlockParam[] = [];
-    const texts: ContentBlockParam[] = [];
-    for (const { functionResponse, text } of parts) {
+    const others: ContentBlockParam[] = [];
+    for (const { functionResponse, image, text } of parts) {
         if (functionResponse) {
             const { callId, output } = toolResultPayload(functionResponse);
             results.push({ type: 'tool_result', tool_use_id: toolUseId(callId), content: output });
+        } else if (image) {
+            others.push(imageBlock(image));
         } else if (text) {
-            texts.push({ type: 'text', text });
+            others.push({ type: 'text', text });
         }
     }
-    return [...results, ...texts];
+    return [...results, ...others];
 }
 
 function assistantBlocks(parts: LLMPart[]): ContentBlockParam[] {
@@ -83,10 +89,11 @@ function assistantBlocks(parts: LLMPart[]): ContentBlockParam[] {
 }
 
 /**
- * `contents` as the Messages API takes them: alternating roles, a user message first, tool results before other text.
+ * `contents` as the Messages API takes them: alternating roles, a user message first, tool results before other content.
  * Thinking is only valid with the tools it was written for, so a request without tools goes without it.
  */
 export function toMessages(contents: LLMContent[], hasTools: boolean): ClaudeMessage[] {
+    assertImagesSendable(contents);
     const sent = contents.map(c => ({ ...c, parts: c.parts.filter(isSent) })).filter(c => c.parts.length > 0);
     const kept = hasTools ? withLoopThinking(sent) : withoutThoughtSignatures(sent);
     const messages = pairToolCallIds(mergeSameRole(kept)).map(({ role, parts }): ClaudeMessage =>

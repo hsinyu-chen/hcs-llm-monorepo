@@ -2,7 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { MessageCreateParamsStreaming, RawMessageStreamEvent, Tool, ToolChoice } from '@anthropic-ai/sdk/resources/messages';
 import {
     blankToUndefined,
-    countableText,
+    countableParts,
     LLMContent,
     LLMGenerateConfig,
     LLMHttpError,
@@ -22,7 +22,7 @@ import {
     withoutKey,
     withoutThoughtSignatures
 } from '@hcs/llm-core';
-import { markForCache, packThinking, ThinkingParam, toMessages } from './messages.js';
+import { imageBlock, markForCache, packThinking, ThinkingParam, toMessages } from './messages.js';
 import {
     availableModels,
     CLAUDE_MAX_TOKENS,
@@ -186,6 +186,7 @@ export class ClaudeProvider implements LLMProvider {
             supportsStructuredOutput: true,
             isLocalProvider: false,
             supportsSpeedMetrics: false,
+            supportsImageInput: true,
             ...toolCallCapabilities(config, true)
         };
     }
@@ -202,15 +203,19 @@ export class ClaudeProvider implements LLMProvider {
         return probeModels(normalizeBaseUrl(config.baseUrl), this.apiKey(config), opts.signal);
     }
 
-    /** Counts the contents as one text: a history that stops at a tool call is not a request the API would count. */
+    /** Counts the contents as one message: a history that stops at a tool call is not a request the API would count. */
     async countTokens(config: LLMProviderConfig, modelId: string, contents: LLMContent[]): Promise<number> {
-        const text = countableText(contents);
-        if (!text.trim()) return 0;
+        const { text, images } = countableParts(contents);
+        const hasText = !!text.trim();
+        if (!hasText && images.length === 0) return 0;
         const { sdk, client } = await this.connect(config);
         try {
             const count = await client.messages.countTokens({
                 model: blankToUndefined(modelId) ?? resolveModelId(config),
-                messages: [{ role: 'user', content: text }]
+                messages: [{
+                    role: 'user',
+                    content: images.length === 0 ? text : [...images.map(imageBlock), ...(hasText ? [{ type: 'text' as const, text }] : [])]
+                }]
             });
             return count.input_tokens;
         } catch (e) {

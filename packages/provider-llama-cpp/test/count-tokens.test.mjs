@@ -55,6 +55,40 @@ describe('LlamaCppProvider countTokens', () => {
         assert.deepEqual(requests, ['look {"at":"door"}\n{"seen":"a key"}']);
     });
 
+    describe('with images', () => {
+        const png = { type: 'image_url', image_url: { url: 'data:image/png;base64,UE5H' } };
+        const image = { mimeType: 'image/png', data: 'UE5H' };
+        const countImages = contents => new LlamaCppProvider().countTokens(CONFIG, 'test-model', contents);
+        let bodies;
+
+        beforeEach(() => {
+            bodies = [];
+            respond = () => Response.json({ object: 'response.input_tokens', input_tokens: 164 });
+            globalThis.fetch = async (input, init) => {
+                assert.equal(String(input), 'http://localhost:8080/v1/chat/completions/input_tokens');
+                bodies.push(JSON.parse(init.body));
+                return respond();
+            };
+        });
+
+        it('lets the server count them with the text as one message', async () => {
+            const contents = [{ role: 'user', parts: [{ text: 'Look' }, { image }] }, { role: 'model', parts: [{ functionCall: { name: 'look', args: {} } }] }];
+            assert.equal(await countImages(contents), 164);
+            assert.equal(await countImages([{ role: 'user', parts: [{ image }] }]), 164);
+            assert.deepEqual(bodies, [
+                { messages: [{ role: 'user', content: [png, { type: 'text', text: 'Look\nlook {}' }] }] },
+                { messages: [{ role: 'user', content: [png] }] }
+            ]);
+        });
+
+        it('rejects when the server takes no images or answers without a number', async () => {
+            respond = () => new Response('image input is not supported', { status: 500 });
+            await assert.rejects(countImages([{ role: 'user', parts: [{ image }] }]), { status: 500 });
+            respond = () => Response.json({});
+            await assert.rejects(countImages([{ role: 'user', parts: [{ image }] }]), /no token count/);
+        });
+    });
+
     it('rejects, and leaves no second rejection behind, when the request fails', async () => {
         respond = () => { throw new TypeError('Failed to fetch'); };
         await assert.rejects(count(), /Failed to fetch/);

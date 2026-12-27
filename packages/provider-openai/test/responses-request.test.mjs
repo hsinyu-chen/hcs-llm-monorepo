@@ -185,6 +185,7 @@ describe('OpenAIResponsesProvider configuration and capabilities', () => {
             supportsStructuredOutput: true,
             isLocalProvider: false,
             supportsSpeedMetrics: false,
+            supportsImageInput: true,
             supportsNativeToolCalls: true,
             supportsParallelToolCalls: true
         };

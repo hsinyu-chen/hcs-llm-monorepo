@@ -4,6 +4,7 @@ import {
     LLMProviderConfig,
     LLMContent,
     LLMGenerateConfig,
+    LLMImage,
     LLMStreamChunk,
     LLMModelDefinition,
     LLMPart,
@@ -11,13 +12,16 @@ import {
     LLMProbeResult,
     LLMRefusalError,
     LLMUsageMetadata,
+    assertImagesSendable,
     blankToUndefined,
+    imageDataUrl,
     nearestLevel,
     pairToolCallIds,
     parseToolArguments,
     profileRates,
     readSseJson,
     reportedError,
+    textsAndImages,
     toolCallCapabilities,
     toolResultPayload,
     withoutThoughtSignatures
@@ -96,6 +100,11 @@ function resolveModelId(config: LLMProviderConfig): string {
     return blankToUndefined(config.modelId) || DEFAULT_OPENAI_RESPONSES_MODEL_ID;
 }
 
+function findPreset(config: LLMProviderConfig): OpenAIResponsesModelPreset | undefined {
+    const modelId = resolveModelId(config);
+    return OPENAI_RESPONSES_MODEL_PRESETS.find(p => p.id === modelId);
+}
+
 function parseEffort(value: unknown): OpenAIReasoningEffort | undefined {
     return typeof value === 'string' ? OPENAI_REASONING_EFFORTS.find(effort => effort === value.toLowerCase()) : undefined;
 }
@@ -106,7 +115,7 @@ function parseEffort(value: unknown): OpenAIReasoningEffort | undefined {
  * Sampling is sent only where reasoning is off or the unlisted id may not reason at all.
  */
 export function resolveOpenAIResponsesReasoning(config: LLMProviderConfig): OpenAIResponsesReasoning {
-    const preset = OPENAI_RESPONSES_MODEL_PRESETS.find(p => p.id === resolveModelId(config));
+    const preset = findPreset(config);
     const requested = parseEffort(config.additionalSettings?.['thinkingLevel']);
     const effort = preset && requested ? nearestLevel(OPENAI_REASONING_EFFORTS, requested, preset.allowedThinkingLevels) : requested;
     return {
@@ -116,8 +125,13 @@ export function resolveOpenAIResponsesReasoning(config: LLMProviderConfig): Open
     };
 }
 
-function inputMessage(role: 'user' | 'developer', text: string) {
-    return { role, content: [{ type: 'input_text', text }] };
+function inputMessage(role: 'user' | 'developer', pieces: (string | LLMImage)[]) {
+    return {
+        role,
+        content: pieces.map(piece => typeof piece === 'string'
+            ? { type: 'input_text', text: piece }
+            : { type: 'input_image', image_url: imageDataUrl(piece) })
+    };
 }
 
 function ownEncryptedContent(signature: string | undefined): string | undefined {
@@ -185,6 +199,8 @@ export class OpenAIResponsesProvider implements LLMProvider {
             supportsStructuredOutput: true,
             isLocalProvider: false,
             supportsSpeedMetrics: false,
+            // Every listed model takes images.
+            ...(findPreset(config ?? {}) ? { supportsImageInput: true } : {}),
             ...toolCallCapabilities(config, true)
         };
     }
@@ -224,24 +240,22 @@ export class OpenAIResponsesProvider implements LLMProvider {
     }
 
     private toInput(systemInstruction: string, contents: LLMContent[]): unknown[] {
+        assertImagesSendable(contents);
         const input: unknown[] = [];
-        if (systemInstruction) input.push(inputMessage('developer', systemInstruction));
+        if (systemInstruction) input.push(inputMessage('developer', [systemInstruction]));
 
         for (const con of pairToolCallIds(contents)) {
             if (con.role === 'model') {
                 this.pushModelItems(input, con.parts);
                 continue;
             }
-            const texts: string[] = [];
-            for (const p of con.parts) {
-                if (p.functionResponse) {
-                    const { callId, output } = toolResultPayload(p.functionResponse);
-                    input.push({ type: 'function_call_output', call_id: callId, output });
-                } else if (p.text) {
-                    texts.push(p.text);
-                }
+            for (const { functionResponse } of con.parts) {
+                if (!functionResponse) continue;
+                const { callId, output } = toolResultPayload(functionResponse);
+                input.push({ type: 'function_call_output', call_id: callId, output });
             }
-            if (texts.length > 0) input.push(inputMessage(con.role === 'system' ? 'developer' : 'user', texts.join('\n')));
+            const pieces = textsAndImages(con.parts);
+            if (pieces.length > 0) input.push(inputMessage(con.role === 'system' ? 'developer' : 'user', pieces));
         }
         return input;
     }

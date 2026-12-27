@@ -49,6 +49,25 @@ async function generate(additionalSettings = {}, generateConfig = {}, configOver
     return { body: chatBodies[0], chunks };
 }
 
+describe('LlamaCppProvider images', () => {
+    async function generateWith(contents) {
+        chatBodies = [];
+        for await (const chunk of new LlamaCppProvider().generateContentStream({ baseUrl: BASE_URL }, contents, '', {})) void chunk;
+    }
+
+    it('sends an image as a data URL', async () => {
+        await generateWith([{ role: 'user', parts: [{ image: { mimeType: 'image/png', data: 'UE5H' } }, { text: 'Look.' }] }]);
+        assert.deepEqual(chatBodies[0].messages, [{
+            role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,UE5H' } }, { type: 'text', text: 'Look.' }]
+        }]);
+    });
+
+    it('sends no chat request with an image that cannot be sent', async () => {
+        await assert.rejects(generateWith([{ role: 'model', parts: [{ image: { mimeType: 'image/png', data: 'UE5H' } }] }]), /user message/);
+        assert.equal(chatBodies.length, 0);
+    });
+});
+
 describe('LlamaCppProvider request body', () => {
     it('sends the model, streaming options and sampling settings', async () => {
         const { body } = await generate(

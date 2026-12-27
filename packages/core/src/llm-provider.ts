@@ -44,12 +44,20 @@ export interface LLMFunctionDeclaration {
     parameters: object;
 }
 
+export interface LLMImage {
+    mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+    /** Base64, without a `data:` prefix. */
+    data: string;
+}
+
 export interface LLMPart {
     text?: string;
     thought?: boolean;
     thoughtSignature?: string;
     functionCall?: LLMFunctionCall;
     functionResponse?: LLMFunctionResponse;
+    /** Only in a user message, in a part of its own; a request with an image elsewhere is rejected before it is sent. */
+    image?: LLMImage;
 }
 
 export interface LLMGenerateConfig {
@@ -188,6 +196,11 @@ export interface LLMProviderCapabilities {
      * /props chat_template_caps.supports_parallel_tool_calls when available.
      */
     supportsParallelToolCalls?: boolean;
+    /**
+     * Whether the profile's model takes images (`LLMPart.image`). Absent when the provider cannot tell: for a model
+     * it does not list, for an OpenAI-compatible server, and for llama.cpp, whose `probe` answers it.
+     */
+    supportsImageInput?: boolean;
 }
 
 export interface LLMProbeSampling {
@@ -210,6 +223,8 @@ export type LLMProbeResult =
         sampling?: LLMProbeSampling;
         supportsNativeToolCalls?: boolean;
         supportsParallelToolCalls?: boolean;
+        /** Whether the loaded model takes images; present only when the server reports it. */
+        supportsImageInput?: boolean;
     }
     | {
         ok: false;
@@ -259,7 +274,8 @@ export interface LLMProvider {
      * The tokens in `contents`, or an estimate from a provider without a
      * counter. Rejects when it cannot count (no API key, a failed request, an
      * answer without a number), so 0 is always an answer. Tool calls and tool
-     * results count like text. The marks a provider puts around messages, and
+     * results count like text. Images count too; a provider that can only
+     * estimate text rejects them. The marks a provider puts around messages, and
      * thinking it sends back, can be missing from the number.
      */
     countTokens(config: LLMProviderConfig, modelId: string, contents: LLMContent[]): Promise<number>;

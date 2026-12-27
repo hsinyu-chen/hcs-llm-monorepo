@@ -5,7 +5,9 @@ import {
     LLMContent,
     LLMFunctionCall,
     LLMGenerateConfig,
+    LLMImage,
     LLMNextTokenConfig,
+    LLMPart,
     LLMStreamChunk,
     LLMTokenCandidate,
     LLMModelDefinition,
@@ -17,14 +19,13 @@ import {
     ChatCompletionChunk,
     StreamedToolCall,
     addToolCallPiece,
-    countableText,
-    pairToolCallIds,
+    countableParts,
     parseToolArguments,
     prepareSchema,
     probeJson,
     readSseJson,
+    toChatMessages,
     toolCallCapabilities,
-    toolResultPayload,
     untilAborted
 } from '@hcs/llm-core';
 
@@ -43,6 +44,8 @@ interface PropsShape {
     hasGenerationSettings: boolean;
     /** `total_slots`; null when the server reports none. */
     totalSlots: number | null;
+    /** `modalities.vision`; null when the server reports none. */
+    vision: boolean | null;
 }
 
 /** A stream chunk with the fields llama-server adds. */
@@ -57,6 +60,14 @@ interface LlamaChatChunk extends ChatCompletionChunk {
     prompt_progress?: { total: number; cache: number; processed: number; time_ms: number };
 }
 
+/** One way to ask the server for a number of tokens. */
+interface CountRequest {
+    path: string;
+    body: object;
+    /** Throws when the answer has no number. */
+    readCount(answer: { tokens?: unknown; input_tokens?: unknown }): number;
+}
+
 type LlamaConfig = ReturnType<typeof extractConfig>;
 
 type SnapshotOptions = Pick<LLMGenerateConfig, 'signal' | 'cachedContentName' | 'cacheLane' | 'cachedContentReadOnly'>;
@@ -68,7 +79,8 @@ const EMPTY_PROPS: PropsShape = {
     chatTemplateCaps: null,
     sampling: null,
     hasGenerationSettings: false,
-    totalSlots: null
+    totalSlots: null,
+    vision: null
 };
 
 /** The one slot the provider generates in, restores into and saves from. */
@@ -121,7 +133,33 @@ function parseProps(data: any): PropsShape {
 
     const totalSlots = Number.isInteger(data.total_slots) && data.total_slots > 0 ? data.total_slots as number : null;
 
-    return { modelAlias, contextSize, chatTemplate, chatTemplateCaps, sampling, hasGenerationSettings, totalSlots };
+    const vision = typeof data.modalities?.vision === 'boolean' ? data.modalities.vision as boolean : null;
+
+    return { modelAlias, contextSize, chatTemplate, chatTemplateCaps, sampling, hasGenerationSettings, totalSlots, vision };
+}
+
+function textCount(text: string): CountRequest {
+    return {
+        path: '/tokenize',
+        body: { content: text },
+        readCount: ({ tokens }) => {
+            if (!Array.isArray(tokens)) throw new Error('Tokenize answered with no token list');
+            return tokens.length;
+        }
+    };
+}
+
+/** One user message holds everything: the server refuses to count a history that stops at a tool call. */
+function imageCount(text: string, images: LLMImage[]): CountRequest {
+    const parts: LLMPart[] = [...images.map(image => ({ image })), ...(text ? [{ text }] : [])];
+    return {
+        path: '/v1/chat/completions/input_tokens',
+        body: { messages: toChatMessages('', [{ role: 'user', parts }]) },
+        readCount: answer => {
+            if (typeof answer.input_tokens !== 'number') throw new Error('The server answered with no token count');
+            return answer.input_tokens;
+        }
+    };
 }
 
 function toolSupportFromProps(props: PropsShape): { supportsNativeToolCalls: boolean; supportsParallelToolCalls: boolean } {
@@ -304,7 +342,7 @@ export class LlamaCppProvider implements LLMProvider {
             isLocalProvider: true,
             supportsSpeedMetrics: true,
             cacheBakesContent: false,
-            // Whether the loaded model's chat template takes tools is known only after a request: see `probe` and `probeNativeToolSupport`.
+            // Whether the loaded model takes images, and its chat template tools, is known only after a request: see `probe` and `probeNativeToolSupport`.
             ...toolCallCapabilities(config, false)
         };
     }
@@ -356,61 +394,9 @@ export class LlamaCppProvider implements LLMProvider {
                 ...(props.contextSize !== null ? { contextSize: props.contextSize } : {})
             }],
             ...(props.sampling ? { sampling: props.sampling } : {}),
-            ...toolSupportFromProps(props)
+            ...toolSupportFromProps(props),
+            ...(props.vision !== null ? { supportsImageInput: props.vision } : {})
         };
-    }
-
-    /**
-     * Convert LLMContent[] to OpenAI-compatible chat messages for llama.cpp's
-     * /v1/chat/completions endpoint. Identical contract to the OpenAI provider:
-     * functionCall parts become assistant.tool_calls, functionResponse parts
-     * become role:'tool' messages.
-     */
-    private toOpenAIMessages(systemInstruction: string, contents: LLMContent[]): any[] {
-        const messages: any[] = [];
-        if (systemInstruction) messages.push({ role: 'system', content: systemInstruction });
-
-        for (const con of pairToolCallIds(contents)) {
-            const role = con.role === 'model' ? 'assistant' : con.role;
-
-            if (role === 'user') {
-                const textParts: string[] = [];
-                for (const p of con.parts) {
-                    if (p.functionResponse) {
-                        const { callId, output } = toolResultPayload(p.functionResponse);
-                        messages.push({ role: 'tool', tool_call_id: callId, content: output });
-                    } else if (p.text) {
-                        textParts.push(p.text);
-                    }
-                }
-                if (textParts.length > 0) messages.push({ role: 'user', content: textParts.join('\n') });
-                continue;
-            }
-
-            const textParts: string[] = [];
-            const toolCalls: any[] = [];
-            for (const p of con.parts) {
-                if (p.thought) continue;
-                if (p.functionCall) {
-                    toolCalls.push({
-                        id: p.functionCall.id,
-                        type: 'function',
-                        function: {
-                            name: p.functionCall.name,
-                            arguments: JSON.stringify(p.functionCall.args ?? {})
-                        }
-                    });
-                } else if (p.text) {
-                    textParts.push(p.text);
-                }
-            }
-            if (textParts.length === 0 && toolCalls.length === 0) continue;
-            const msg: any = { role: 'assistant', content: textParts.length > 0 ? textParts.join('\n') : null };
-            if (toolCalls.length > 0) msg.tool_calls = toolCalls;
-            messages.push(msg);
-        }
-
-        return messages;
     }
 
     private finalizeToolCall(acc: StreamedToolCall): LLMFunctionCall {
@@ -645,7 +631,7 @@ export class LlamaCppProvider implements LLMProvider {
     ): Record<string, unknown> {
         return {
             model: c.modelId === 'local-model' && props.modelAlias ? props.modelAlias : c.modelId,
-            messages: this.toOpenAIMessages(systemInstruction, contents),
+            messages: toChatMessages(systemInstruction, contents),
             cache_prompt: true,
             // A single-slot server gets no id_slot: with it, llama-server no longer fills an empty slot from its RAM prompt cache.
             ...(props.totalSlots !== null && props.totalSlots >= 2 ? { id_slot: LLAMA_SLOT_ID } : {}),
@@ -749,8 +735,9 @@ export class LlamaCppProvider implements LLMProvider {
 
     async countTokens(providerConfig: LLMProviderConfig, _modelId: string, contents: LLMContent[]): Promise<number> {
         const baseUrl = extractConfig(providerConfig).baseUrl;
-        const text = countableText(contents);
-        if (!text) return 0;
+        const { text, images } = countableParts(contents);
+        if (!text && images.length === 0) return 0;
+        const request = images.length === 0 ? textCount(text) : imageCount(text, images);
 
         let burst = LlamaCppProvider.countTokenBursts.get(baseUrl);
         if (!burst) {
@@ -765,7 +752,7 @@ export class LlamaCppProvider implements LLMProvider {
             // chain order — swallow but still await so we run sequentially.
             // (The aborted-signal check below is the actual fail-fast path.)
             try { await prior; } catch { /* swallow */ }
-            return this.tokenizeOnce(baseUrl, text, ac);
+            return this.countOnce(baseUrl, request, ac);
         })();
         burst.tail = task;
 
@@ -784,7 +771,7 @@ export class LlamaCppProvider implements LLMProvider {
         return task;
     }
 
-    private async tokenizeOnce(baseUrl: string, text: string, ac: AbortController): Promise<number> {
+    private async countOnce(baseUrl: string, request: CountRequest, ac: AbortController): Promise<number> {
         let lastError: any;
         for (let attempt = 1; attempt <= 2; attempt++) {
             // Fail-fast: if a peer earlier in the burst already aborted (e.g.
@@ -800,20 +787,16 @@ export class LlamaCppProvider implements LLMProvider {
             try {
                 // Pass the burst-shared `ac` so the helper's timeout abort
                 // cascades to every peer chained behind us.
-                const response = await this.fetchWithTimeout(`${baseUrl}/tokenize`, {
+                const response = await this.fetchWithTimeout(`${baseUrl}${request.path}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ content: text })
+                    body: JSON.stringify(request.body)
                 }, {
                     timeoutMs: LlamaCppProvider.TOKENIZE_TIMEOUT_MS,
                     ac,
                     onTimeoutError: () => new Error(`Tokenize timed out after ${LlamaCppProvider.TOKENIZE_TIMEOUT_MS}ms`)
                 });
-                if (response.ok) {
-                    const data = await response.json();
-                    if (!Array.isArray(data.tokens)) throw new Error('Tokenize answered with no token list');
-                    return data.tokens.length;
-                }
+                if (response.ok) return request.readCount(await response.json());
                 const errorBody = await response.text();
                 lastError = new LLMHttpError(`Tokenize failed (${response.status}): ${errorBody}`, response.status);
             } catch (e) {
@@ -925,11 +908,11 @@ export class LlamaCppProvider implements LLMProvider {
 
     /**
      * Wraps `fetch` with an abort-on-timeout timer, shared by the /props,
-     * /tokenize and slot snapshot requests against a possibly hung llama-server.
+     * token count and slot snapshot requests against a possibly hung llama-server.
      *
      * Abort sources:
      *   - The timer aborts `ac`: a fresh AbortController, or the one passed in
-     *     (tokenizeOnce's burst-shared controller, whose abort reaches every
+     *     (countOnce's burst-shared controller, whose abort reaches every
      *     chained peer through their `signal.aborted` checks).
      *   - `signal` (the generation's stop signal) aborts `ac` too, at once when
      *     it is already aborted on entry.

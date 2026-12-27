@@ -12,6 +12,7 @@ This repository provides a decoupled architecture for managing multiple LLM prov
 - **Automated Model Discovery**: Integrated logic for Llama.cpp to automatically fetch model aliases from the server props endpoint.
 - **Reasoning Control**: Configuration support for thinking and reasoning levels for supported providers.
 - **Centralized UI Styling**: Unified style inheritance for all provider configuration components via the settings orchestrator.
+- **Image Input**: JPEG, PNG and WebP images in user messages, for every provider.
 - **Multi-Profile Management**: Support for multiple independent configuration profiles persisted via IndexedDB.
 
 ## Upgrade notes
@@ -75,13 +76,21 @@ Claude
 - Every call in the history needs its result in the next message, also a call that failed or was cancelled, and every result its call in the message before: do not cut a history between the two.
 - A refusal is thrown as an `LLMRefusalError` after the usage chunk. An answer that ended by itself has the `finishReason` `stop` or `tool_calls`; `max_tokens` and other reasons are the API's own values, and unfinished tool calls are not sent then.
 
+Images
+
+- **A user message can hold images.** `LLMPart.image` (optional, `{ mimeType, data }`) is a JPEG, PNG or WebP image in base64, without a `data:` prefix. It needs a part of its own; the images and texts of a message are sent in the order of its parts, and those of earlier messages again with every request. Requests without an image are the same as before.
+- An image in a model or system message, or in a part with other fields, rejects before the request is sent, and so does its count. What the service refuses, such as a picture that is too large or a model that takes none, rejects with its error. An OpenAI-compatible server that ignores images without an error cannot be told apart. llama-server reads JPEG and PNG by itself, but WebP only with ffmpeg or a built-in video decoder.
+- `getCapabilities(config).supportsImageInput` is `true` for the Claude provider and for the listed models of the Gemini and Responses providers, and absent where the provider cannot tell. For llama.cpp ask `probe`: its result has `supportsImageInput`, `true` or `false`, for the loaded model when the server reports it.
+- `countTokens` of the Gemini, Claude and llama.cpp providers counts images. For llama.cpp this needs a llama-server with `/v1/chat/completions/input_tokens`. The two OpenAI providers only estimate text, so they reject contents with an image.
+- A provider of your own that does not know `image` leaves it out without a word. Call `assertImagesSendable(contents)` and send the images, or throw. `countableText` throws for contents with an image; `countableParts` gives the text and the images.
+
 Tool calls
 
 - `getCapabilities(config)` of the Gemini and Responses providers follows `supportsNativeToolCalls` and `supportsParallelToolCalls` in the profile's `additionalSettings`, as the OpenAI-compatible and llama.cpp providers already did; it used to answer `true` whatever the profile said. The settings editor shows the field for providers of your own as well: answer from `toolCallCapabilities(config, byDefault)` in their `getCapabilities` to give it an effect, and replace `nativeToolCallsHint` if one of them is off by default, since the default text says that Auto means Yes.
 - The two OpenAI providers and the llama.cpp provider pair tool calls and results that carry no id by position, so such histories no longer lose the pairing. A result without an id takes the next call of the preceding model turn that no result has claimed by id.
 - The OpenAI-compatible provider reads a final stream line that has no trailing newline, as the llama.cpp provider already did.
 - `countTokens` of the llama.cpp and OpenAI-compatible providers counts tool calls and tool results too, so the number for a history with them is higher now. It no longer counts thinking, which these providers do not send back.
-- `@hcs/llm-core` exports the helpers the providers share: `readSseData`, `readSseJson`, `prepareSchema`, `visitSchema`, `SchemaPlace`, `JsonScanner`, `editText`, `toolCallCapabilities`, `pairToolCallIds`, `addToolCallPiece`, `parseToolArguments`, `toolResultPayload`, `countableText`, `untilAborted`, `withoutThoughtSignatures`, `nearestLevel`, `profileRates`, `blankToUndefined` and `withoutKey`.
+- `@hcs/llm-core` exports the helpers the providers share: `readSseData`, `readSseJson`, `prepareSchema`, `visitSchema`, `SchemaPlace`, `JsonScanner`, `editText`, `toolCallCapabilities`, `pairToolCallIds`, `addToolCallPiece`, `parseToolArguments`, `toolResultPayload`, `countableText`, `countableParts`, `toChatMessages`, `assertImagesSendable`, `textsAndImages`, `imageDataUrl`, `untilAborted`, `withoutThoughtSignatures`, `nearestLevel`, `profileRates`, `blankToUndefined` and `withoutKey`.
 - `LLMStreamChunk.functionCallDelta` (optional, `{ index, name, argumentsDelta }`) streams the argument JSON of a tool call while the model writes it, from the two OpenAI providers, the Claude provider and the llama.cpp provider. It is for progress display and monitoring: a piece can be incomplete JSON, or empty when only the name has arrived. `index` is the 0-based position of the call in the response. The complete `functionCall` chunk still follows and is the only thing to execute. The Gemini API delivers whole calls, so the Gemini provider never emits it.
 - A model turn with neither text nor tool calls, such as a thinking-only turn, is left out of the request by the OpenAI-compatible and llama.cpp providers instead of being sent as an empty assistant message.
 

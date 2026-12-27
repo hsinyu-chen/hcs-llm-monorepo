@@ -14,12 +14,11 @@ import {
     StreamedToolCall,
     addToolCallPiece,
     blankToUndefined,
-    pairToolCallIds,
     parseToolArguments,
     profileRates,
     readSseJson,
-    toolCallCapabilities,
-    toolResultPayload
+    toChatMessages,
+    toolCallCapabilities
 } from '@hcs/llm-core';
 import { strictSchema, withoutAbsentKeys } from './optional-keys.js';
 import {
@@ -108,66 +107,6 @@ export class OpenAIProvider implements LLMProvider {
         };
     }
 
-    /**
-     * Convert LLMContent[] to OpenAI chat-completions messages, expanding
-     * function-call/response parts into native `tool_calls` (assistant) and
-     * `role:'tool'` messages. A single LLMContent that mixes text and tool
-     * calls is split into multiple OpenAI messages preserving original order.
-     */
-    private toOpenAIMessages(systemInstruction: string, contents: LLMContent[]): any[] {
-        const messages: any[] = [];
-        if (systemInstruction) {
-            messages.push({ role: 'system', content: systemInstruction });
-        }
-
-        for (const con of pairToolCallIds(contents)) {
-            const role = con.role === 'model' ? 'assistant' : con.role;
-
-            if (role === 'user') {
-                // User messages may carry functionResponse parts (tool results).
-                // Each functionResponse becomes its own role:'tool' message.
-                const textParts: string[] = [];
-                for (const p of con.parts) {
-                    if (p.functionResponse) {
-                        const { callId, output } = toolResultPayload(p.functionResponse);
-                        messages.push({ role: 'tool', tool_call_id: callId, content: output });
-                    } else if (p.text) {
-                        textParts.push(p.text);
-                    }
-                }
-                if (textParts.length > 0) {
-                    messages.push({ role: 'user', content: textParts.join('\n') });
-                }
-                continue;
-            }
-
-            // assistant: may carry text + functionCall parts together.
-            const textParts: string[] = [];
-            const toolCalls: any[] = [];
-            for (const p of con.parts) {
-                if (p.thought) continue; // OpenAI has no analogue for thought parts.
-                if (p.functionCall) {
-                    toolCalls.push({
-                        id: p.functionCall.id,
-                        type: 'function',
-                        function: {
-                            name: p.functionCall.name,
-                            arguments: JSON.stringify(p.functionCall.args ?? {})
-                        }
-                    });
-                } else if (p.text) {
-                    textParts.push(p.text);
-                }
-            }
-            if (textParts.length === 0 && toolCalls.length === 0) continue;
-            const msg: any = { role: 'assistant', content: textParts.length > 0 ? textParts.join('\n') : null };
-            if (toolCalls.length > 0) msg.tool_calls = toolCalls;
-            messages.push(msg);
-        }
-
-        return messages;
-    }
-
     getAvailableModels(config: LLMProviderConfig): LLMModelDefinition[] | Promise<LLMModelDefinition[]> {
         const c = this.extractConfig(config);
         const rates = () => profileRates(config);
@@ -223,8 +162,6 @@ export class OpenAIProvider implements LLMProvider {
         const baseUrl = c.baseUrl;
         if (!baseUrl) throw new Error(NO_BASE_URL);
 
-        const messages = this.toOpenAIMessages(systemInstruction, contents);
-
         const tools = config.tools && config.tools.length > 0
             ? config.tools.map(t => ({
                 type: 'function',
@@ -238,7 +175,7 @@ export class OpenAIProvider implements LLMProvider {
 
         const requestBody: Record<string, unknown> = {
             model: c.modelId,
-            messages,
+            messages: toChatMessages(systemInstruction, contents),
             stream: true,
             stream_options: { include_usage: true },
             ...(c.temperature != null ? { temperature: c.temperature } : {}),

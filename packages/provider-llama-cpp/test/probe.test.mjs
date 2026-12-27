@@ -53,6 +53,18 @@ describe('LlamaCppProvider probe', () => {
         assert.deepEqual(fetchedUrls, [`${BASE_URL}/props`]);
     });
 
+    it('reports whether the loaded model takes images when the server tells', async () => {
+        for (const vision of [true, false]) {
+            respond = () => Response.json({ ...PROPS, modalities: { vision, audio: false } });
+            assert.equal((await probe()).supportsImageInput, vision);
+        }
+        for (const modalities of [null, {}, { vision: 'yes' }]) {
+            respond = () => Response.json({ ...PROPS, modalities });
+            assert.equal('supportsImageInput' in await probe(), false, JSON.stringify(modalities));
+        }
+        assert.equal('supportsImageInput' in new LlamaCppProvider().getCapabilities({ baseUrl: BASE_URL }), false);
+    });
+
     it('requests /props at the server root for a base URL ending in /v1', async () => {
         await probe({ baseUrl: `${BASE_URL}/v1/` });
         assert.deepEqual(fetchedUrls, [`${BASE_URL}/props`]);

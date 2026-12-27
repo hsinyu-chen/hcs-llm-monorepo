@@ -99,6 +99,7 @@ export interface LLMTokenCandidate {
 export interface LLMUsageMetadata {
     /** Every input token of the request, those read from a cache included. */
     prompt: number;
+    /** Every output token so far, those of the thinking included. */
     candidates: number;
     cached: number;
     promptSpeed?: number;      // tokens/s

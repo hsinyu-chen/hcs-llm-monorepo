@@ -5,6 +5,7 @@ import type {
     CreateCachedContentParameters,
     GenerateContentParameters,
     GenerateContentConfig,
+    GenerateContentResponseUsageMetadata,
     ThinkingConfig,
     Tool,
     Schema
@@ -22,6 +23,7 @@ import {
     LLMStreamChunk,
     LLMModelDefinition,
     LLMCacheInfo,
+    LLMUsageMetadata,
     assertImagesSendable,
     editText,
     toolCallCapabilities,
@@ -80,6 +82,15 @@ export function resolveGeminiThinkingLevel(config: LLMProviderConfig, model: LLM
     const budgets = model?.thinkingBudgetLevelMapping;
     const allowed = budgets ? Object.keys(budgets) : model?.allowedThinkingLevels ?? [];
     return nearestLevel(THINKING_LEVELS, parseThinkingLevel(config.additionalSettings?.['thinkingLevel']) ?? DEFAULT_THINKING_LEVEL, allowed);
+}
+
+/** The API counts the thinking beside the answer, not in it, and bills both as output. */
+function toUsage(usage: GenerateContentResponseUsageMetadata | undefined): LLMUsageMetadata | undefined {
+    return usage && {
+        prompt: usage.promptTokenCount ?? 0,
+        candidates: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
+        cached: usage.cachedContentTokenCount ?? 0
+    };
 }
 
 function thinkingLevelRange(from: GeminiThinkingLevel, to: GeminiThinkingLevel): string[] {
@@ -397,6 +408,7 @@ export class GeminiProvider implements LLMProvider {
 
                 const candidate = chunk.candidates?.[0];
                 const finishReason = candidate?.finishReason;
+                const usageMetadata = toUsage(chunk.usageMetadata);
 
                 if (candidate?.content?.parts) {
                     for (const part of candidate.content.parts) {
@@ -412,22 +424,11 @@ export class GeminiProvider implements LLMProvider {
                                 args: (fc.args ?? {}) as Record<string, unknown>
                             } : undefined,
                             finishReason,
-                            usageMetadata: chunk.usageMetadata ? {
-                                prompt: chunk.usageMetadata.promptTokenCount || 0,
-                                candidates: chunk.usageMetadata.candidatesTokenCount || 0,
-                                cached: chunk.usageMetadata.cachedContentTokenCount || 0
-                            } : undefined
+                            usageMetadata
                         };
                     }
                 } else if (finishReason) {
-                    yield {
-                        finishReason,
-                        usageMetadata: chunk.usageMetadata ? {
-                            prompt: chunk.usageMetadata.promptTokenCount || 0,
-                            candidates: chunk.usageMetadata.candidatesTokenCount || 0,
-                            cached: chunk.usageMetadata.cachedContentTokenCount || 0
-                        } : undefined
-                    };
+                    yield { finishReason, usageMetadata };
                 }
             }
             if (blockReason) throw new LLMRefusalError(`Gemini blocked the request: ${blockReason}`);

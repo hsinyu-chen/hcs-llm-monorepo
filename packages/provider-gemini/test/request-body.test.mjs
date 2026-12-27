@@ -150,6 +150,21 @@ describe('GeminiProvider empty enum values', () => {
         assert.equal(textOf(chunks), '{"blank": ""}');
     });
 
+    it('counts the thinking as output, also before the answer and at a stop without content', async () => {
+        const event = (content, usageMetadata, finishReason) => ({ candidates: [{ ...(content && { content: { role: 'model', parts: [content] } }), finishReason }], usageMetadata });
+        respond = () => sseResponse(
+            event({ text: 'Adding up', thought: true }, { promptTokenCount: 60, totalTokenCount: 352, thoughtsTokenCount: 292 }),
+            event({ text: '14:05' }, { promptTokenCount: 60, cachedContentTokenCount: 40, candidatesTokenCount: 10, totalTokenCount: 725, thoughtsTokenCount: 655 }),
+            event(undefined, { promptTokenCount: 60, cachedContentTokenCount: 40, candidatesTokenCount: 46, totalTokenCount: 761, thoughtsTokenCount: 655 }, 'STOP')
+        );
+        const { chunks } = await generate({});
+        assert.deepEqual(chunks.map(c => c.usageMetadata), [
+            { prompt: 60, candidates: 292, cached: 0 },
+            { prompt: 60, candidates: 665, cached: 40 },
+            { prompt: 60, candidates: 701, cached: 40 }
+        ]);
+    });
+
     it('releases held text in one more chunk when the stream ends inside a possible stand-in', async () => {
         respond = () => sseResponse(candidateResponse([{ text: String.raw`{"blank": "\"` }]));
         const { chunks } = await generate({ responseSchema: SCHEMA });

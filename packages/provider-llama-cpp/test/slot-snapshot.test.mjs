@@ -15,7 +15,6 @@ const encoder = new TextEncoder();
 
 let originalFetch;
 let originalWarn;
-let originalError;
 /** Slot requests as `<action> <filename>` and chat requests as `generate`, in send order. */
 let calls;
 let fetchCount;
@@ -62,9 +61,7 @@ beforeEach(() => {
     respondProps = () => Response.json({});
     originalFetch = globalThis.fetch;
     originalWarn = console.warn;
-    originalError = console.error;
     console.warn = (...args) => { warnings.push(args.map(String).join(' ')); };
-    console.error = () => {};
     globalThis.fetch = async (input, init = {}) => {
         fetchCount++;
         const url = new URL(String(input));
@@ -88,7 +85,6 @@ beforeEach(() => {
 afterEach(() => {
     globalThis.fetch = originalFetch;
     console.warn = originalWarn;
-    console.error = originalError;
     LlamaCppProvider.invalidatePropsCache();
     assert.deepEqual(unexpected, []);
 });

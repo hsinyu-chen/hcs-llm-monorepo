@@ -23,7 +23,6 @@ const ANSWER = {
 };
 
 let originalFetch;
-let originalError;
 /** Every request's path in send order; slot requests carry their action. */
 let calls;
 let chatBody;
@@ -36,8 +35,6 @@ beforeEach(() => {
     respondChat = () => Response.json(ANSWER);
     respondProps = () => Response.json({ model_alias: 'props-model', total_slots: 1 });
     originalFetch = globalThis.fetch;
-    originalError = console.error;
-    console.error = () => {};
     globalThis.fetch = async (input, init = {}) => {
         const url = new URL(String(input));
         const action = url.searchParams.get('action');
@@ -55,7 +52,6 @@ beforeEach(() => {
 
 afterEach(() => {
     globalThis.fetch = originalFetch;
-    console.error = originalError;
     LlamaCppProvider.invalidatePropsCache();
 });
 
@@ -111,9 +107,11 @@ describe('LlamaCppProvider next-token candidates', () => {
         }
     });
 
-    it('rejects with the server message on an error status', async () => {
+    it('rejects with the server message on an error status, and logs nothing of it', async t => {
+        const logs = ['error', 'warn'].map(level => t.mock.method(console, level));
         respondChat = () => Response.json({ error: { message: 'context too long' } }, { status: 400 });
         await assert.rejects(candidates(), { status: 400, message: 'llama.cpp OAI error (400): context too long' });
+        assert.deepEqual(logs.map(log => log.mock.callCount()), [0, 0]);
     });
 
     it('rejects with the abort reason and leaves the snapshot unsaved', async () => {

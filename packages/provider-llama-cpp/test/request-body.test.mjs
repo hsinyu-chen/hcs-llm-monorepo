@@ -14,10 +14,12 @@ const SSE = [
 let originalFetch;
 let chatBodies = [];
 let respondProps;
+let respondTokenize;
 
 beforeEach(() => {
     originalFetch = globalThis.fetch;
     respondProps = () => Response.json({ model_alias: 'props-model' });
+    respondTokenize = () => Response.json({ tokens: [1, 2, 3] });
     globalThis.fetch = async (input, init = {}) => {
         const url = String(input);
         if (url.endsWith('/chat/completions')) {
@@ -25,7 +27,7 @@ beforeEach(() => {
             return new Response(SSE, { headers: { 'Content-Type': 'text/event-stream' } });
         }
         if (url.endsWith('/props')) return respondProps();
-        if (url.endsWith('/tokenize')) return Response.json({ tokens: [1, 2, 3] });
+        if (url.endsWith('/tokenize')) return respondTokenize();
         if (url.includes('/slots')) return Response.json({});
         throw new Error(`Unexpected fetch: ${url}`);
     };
@@ -208,6 +210,21 @@ describe('LlamaCppProvider request body', () => {
             const { body } = await generate();
             assert.equal('id_slot' in body, false);
         }
+    });
+
+    it('keeps the length of the system prompt, or all when it cannot be counted, which it warns of without the answer', async t => {
+        const warn = t.mock.method(console, 'warn', () => {});
+        const sendWithSystem = async () => {
+            chatBodies = [];
+            for await (const chunk of new LlamaCppProvider().generateContentStream({ baseUrl: BASE_URL }, [{ role: 'user', parts: [{ text: 'Hello' }] }], 'System', {})) void chunk;
+            return chatBodies[0].n_keep;
+        };
+        assert.equal(await sendWithSystem(), 3);
+        assert.equal(warn.mock.callCount(), 0);
+
+        respondTokenize = () => new Response('cannot read: System', { status: 500 });
+        assert.equal(await sendWithSystem(), -1);
+        assert.deepEqual(warn.mock.calls.map(call => call.arguments), [['[LlamaCpp] Counting the system prompt failed, so n_keep is -1:', 500]]);
     });
 
     it('keeps the cache lane and read-only flag out of the body', async () => {

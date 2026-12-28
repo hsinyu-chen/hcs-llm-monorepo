@@ -6,14 +6,11 @@ import { LlamaCppProvider } from '../dist/index.js';
 const CONFIG = { baseUrl: 'http://localhost:8080' };
 
 let originalFetch;
-let originalError;
 let requests;
 let respond;
 
 beforeEach(() => {
     originalFetch = globalThis.fetch;
-    originalError = console.error;
-    console.error = () => {};
     requests = [];
     respond = () => Response.json({ tokens: [1, 2, 3] });
     globalThis.fetch = async (input, init = {}) => {
@@ -26,7 +23,6 @@ beforeEach(() => {
 
 afterEach(() => {
     globalThis.fetch = originalFetch;
-    console.error = originalError;
 });
 
 function count(text = 'Hello') {
@@ -96,9 +92,11 @@ describe('LlamaCppProvider countTokens', () => {
         await nextTurn();
     });
 
-    it('rejects with the HTTP code of an error answer', async () => {
+    it('rejects with the HTTP code and the text of an error answer, and logs nothing of it', async t => {
+        const logs = ['error', 'warn'].map(level => t.mock.method(console, level));
         respond = () => new Response('busy', { status: 503 });
         await assert.rejects(count(), { status: 503, message: 'Tokenize failed (503): busy' });
+        assert.deepEqual(logs.map(log => log.mock.callCount()), [0, 0]);
     });
 
     it('rejects when the answer has no token list', async () => {

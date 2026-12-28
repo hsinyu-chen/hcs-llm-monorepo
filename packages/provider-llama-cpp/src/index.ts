@@ -500,7 +500,11 @@ export class LlamaCppProvider implements LLMProvider {
         let n_keep = -1;
         if (systemInstruction) {
             const system: LLMContent = { role: 'system', parts: [{ text: systemInstruction }] };
-            n_keep = await untilAborted(() => this.countTokens(providerConfig, c.modelId, [system]).catch(() => -1), config.signal);
+            n_keep = await untilAborted(() => this.countTokens(providerConfig, c.modelId, [system]).catch(e => {
+                // The message of an error answer can quote the prompt.
+                if (!config.signal?.aborted) console.warn('[LlamaCpp] Counting the system prompt failed, so n_keep is -1:', e instanceof LLMHttpError ? e.status : e);
+                return -1;
+            }), config.signal);
         }
 
         const tools = config.tools && config.tools.length > 0
@@ -648,7 +652,7 @@ export class LlamaCppProvider implements LLMProvider {
         };
     }
 
-    /** POSTs a chat completion; an error status throws with the server's message. */
+    /** POSTs a chat completion; an error status throws with the server's message, which can quote the prompt and so is not logged. */
     private async postChat(baseUrl: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
         LlamaCppProvider.slotHolds.delete(baseUrl);
         const response = await fetch(`${baseUrl}/v1/chat/completions`, {
@@ -662,7 +666,6 @@ export class LlamaCppProvider implements LLMProvider {
         let errorMsg = `llama.cpp OAI error (${response.status})`;
         try {
             const text = await response.text();
-            console.error('LlamaCpp OAI Error Details:', text);
             if (text) {
                 try {
                     const json = JSON.parse(text);
@@ -777,9 +780,7 @@ export class LlamaCppProvider implements LLMProvider {
             // Fail-fast: if a peer earlier in the burst already aborted (e.g.
             // hit the 10s timeout against a hung server), skip the fetch.
             // Record the abort reason as lastError and `break` so the loop
-            // exits naturally — that routes us through the bottom
-            // console.error + throw path, keeping all tokenize failures
-            // (timeout, 4xx, peer-aborted) visible in the console.
+            // exits naturally to the throw at the bottom.
             if (ac.signal.aborted) {
                 lastError = ac.signal.reason ?? lastError ?? new Error('Tokenize aborted');
                 break;
@@ -811,7 +812,6 @@ export class LlamaCppProvider implements LLMProvider {
             }
         }
 
-        console.error('LlamaCpp Tokenize Error:', lastError);
         // We throw instead of fallback to ensure NIAH tests don't continue with wrong density
         throw lastError || new Error('Tokenize failed');
     }

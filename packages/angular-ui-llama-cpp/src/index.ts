@@ -1,4 +1,4 @@
-import { Component, inject, output, signal, computed } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, output, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS, LLMPriceFieldsComponent } from '@hcs/llm-angular-common';
@@ -7,6 +7,7 @@ import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaThinking } from 
 @Component({
   selector: 'hcs-llama-config',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CommonModule, FormsModule, LLMPriceFieldsComponent],
   styles: [`
     .provider-fields { position: relative; }
@@ -48,7 +49,8 @@ import { LLAMA_REASONING_BUDGETS, LlamaCppProvider, resolveLlamaThinking } from 
                placeholder="local-model" (ngModelChange)="configChanged.emit()">
       </div>
 
-      <hcs-llm-price-fields (configChanged)="configChanged.emit()" />
+      <hcs-llm-price-fields [(inputPrice)]="config.settings.inputPrice" [(cacheInputPrice)]="config.settings.cacheInputPrice"
+                            [(outputPrice)]="config.settings.outputPrice" (configChanged)="configChanged.emit()" />
 
       <div class="advanced-divider">{{ i18n().settings.sampling }}</div>
       

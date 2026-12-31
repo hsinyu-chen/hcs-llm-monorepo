@@ -1,4 +1,4 @@
-import { Component, computed, inject, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DEFAULT_LLM_TRANSLATIONS, LLM_CONFIG_DATA, LLM_SHOW_PRICING, LLM_TRANSLATIONS, LLMModelFieldComponent, LLMPriceFieldsComponent } from '@hcs/llm-angular-common';
 import {
@@ -13,10 +13,10 @@ import {
   resolveClaudeThinkingLevel
 } from '@hcs/llm-provider-claude';
 
-// Not OnPush: what it shows follows settings that the form writes in place.
 @Component({
   selector: 'hcs-claude-config',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, LLMModelFieldComponent, LLMPriceFieldsComponent],
   template: `
     <div class="provider-fields">
@@ -43,10 +43,11 @@ import {
         }
       }
 
-      <hcs-llm-model-field #modelField [provider]="provider" (configChanged)="configChanged.emit()" />
+      <hcs-llm-model-field #modelField [provider]="provider" [(modelId)]="config.settings.modelId" (modelIdChange)="configChanged.emit()" />
 
       @if (!preset()) {
-        <hcs-llm-price-fields (configChanged)="configChanged.emit()" />
+        <hcs-llm-price-fields [(inputPrice)]="config.settings.inputPrice" [(cacheInputPrice)]="config.settings.cacheInputPrice"
+                              [(outputPrice)]="config.settings.outputPrice" (configChanged)="configChanged.emit()" />
       }
 
       <div class="form-group">

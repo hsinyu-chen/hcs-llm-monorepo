@@ -64,7 +64,7 @@ OpenAI
 
 - A refusal that the Responses API reports is thrown as an `LLMRefusalError` of `@hcs/llm-core`; the text is the same.
 - The OpenAI-compatible provider throws a refusal that Chat Completions reports (`delta.refusal`) as an `LLMRefusalError` with the model's words, after the chunks of the stream. It used to end like an empty answer.
-- The model id, the button that lists the server's models and their menu are one component now, `LLMModelFieldComponent` (`hcs-llm-model-field`) of `@hcs/llm-angular-common`, for any provider with a `probe`. The input has the id `llmModelId` instead of `openaiModel`, and the menu `llmServerModels` instead of `openaiServerModels`.
+- The model id, the button that lists the server's models and their menu are one component now, `LLMModelFieldComponent` (`hcs-llm-model-field`) of `@hcs/llm-angular-common`, for any provider with a `probe`. A form of your own binds it with `[(modelId)]="config.settings.modelId"` and hears of a change in `(modelIdChange)`, written after the binding. The input has the id `llmModelId` instead of `openaiModel`, and the menu `llmServerModels` instead of `openaiServerModels`.
 
 Claude
 
@@ -130,7 +130,7 @@ Storage
 
 Settings editor
 
-- `showPricing` set to `false` hides the price fields of the provider forms too, not only the estimate. The fields are one component, `LLMPriceFieldsComponent` (`hcs-llm-price-fields`) of `@hcs/llm-angular-common`, which now needs `@angular/forms`. The form of a provider of your own can include it, or read the `LLM_SHOW_PRICING` token. The inputs have the ids `llmInputPrice`, `llmCacheInputPrice` and `llmOutputPrice` in every form.
+- `showPricing` set to `false` hides the price fields of the provider forms too, not only the estimate. The fields are one component, `LLMPriceFieldsComponent` (`hcs-llm-price-fields`) of `@hcs/llm-angular-common`, which now needs `@angular/forms`. The form of a provider of your own can include it, with `[(inputPrice)]`, `[(cacheInputPrice)]` and `[(outputPrice)]` bound to its settings and `(configChanged)` to hear of a change, or read the `LLM_SHOW_PRICING` token. The inputs have the ids `llmInputPrice`, `llmCacheInputPrice` and `llmOutputPrice` in every form.
 - The editor sets its own text colour, so labels no longer take the colour of the host page. Texts, placeholders and the primary button that were below a contrast of 4.5:1 are above it.
 - Changing the provider of a profile starts with blank settings for the new one, apart from its default model. The settings used to come along, so the key and address entered for one service were sent to and stored for another. Going back to a provider before saving or cancelling brings back what was entered for it; saving stores only the provider on screen. A host that keeps fields of its own in `additionalSettings` finds them gone after such a change.
 - A failed load, save or delete of the profiles is shown in the editor, with the browser's text; it used to reach only the console. A failed save leaves the editor open.

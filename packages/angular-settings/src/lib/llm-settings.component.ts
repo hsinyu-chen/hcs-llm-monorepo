@@ -1,4 +1,5 @@
 import { 
+    ChangeDetectionStrategy,
     Component, 
     inject, 
     signal, 
@@ -42,6 +43,7 @@ const CONNECTION_TEST_TIMEOUT_MS = 60_000;
 @Component({
     selector: 'hcs-llm-settings',
     standalone: true,
+    changeDetection: ChangeDetectionStrategy.OnPush,
     imports: [CommonModule, FormsModule, PortalModule],
     templateUrl: './llm-settings.component.html',
     styleUrl: './llm-settings.component.scss'

@@ -1,4 +1,4 @@
-import { Component, inject, output, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, output, computed, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS, LLMPriceFieldsComponent } from '@hcs/llm-angular-common';
 import {
@@ -13,6 +13,7 @@ import {
 @Component({
   selector: 'hcs-openai-responses-config',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, LLMPriceFieldsComponent],
   template: `
     <div class="provider-fields">
@@ -54,7 +55,8 @@ import {
       </div>
 
       @if (!preset()) {
-        <hcs-llm-price-fields (configChanged)="configChanged.emit()" />
+        <hcs-llm-price-fields [(inputPrice)]="config.settings.inputPrice" [(cacheInputPrice)]="config.settings.cacheInputPrice"
+                              [(outputPrice)]="config.settings.outputPrice" (configChanged)="configChanged.emit()" />
       }
 
       <div class="advanced-divider">{{ i18n().settings.sampling }}</div>

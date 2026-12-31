@@ -1,4 +1,4 @@
-import { Component, inject, computed, signal, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, computed, signal, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS, LLMPriceFieldsComponent } from '@hcs/llm-angular-common';
@@ -7,6 +7,7 @@ import { GeminiProvider, resolveGeminiThinkingLevel } from '@hcs/llm-provider-ge
 @Component({
   selector: 'hcs-gemini-config',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CommonModule, FormsModule, LLMPriceFieldsComponent],
   template: `
     <div class="provider-fields">
@@ -45,7 +46,8 @@ import { GeminiProvider, resolveGeminiThinkingLevel } from '@hcs/llm-provider-ge
         </div>
       }
 
-      <hcs-llm-price-fields (configChanged)="configChanged.emit()" />
+      <hcs-llm-price-fields [(inputPrice)]="config.settings.inputPrice" [(cacheInputPrice)]="config.settings.cacheInputPrice"
+                            [(outputPrice)]="config.settings.outputPrice" (configChanged)="configChanged.emit()" />
 
       <div class="advanced-divider">{{ i18n().settings.sampling }}</div>
       

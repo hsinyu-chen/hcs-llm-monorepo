@@ -1,4 +1,4 @@
-import { Component, inject, output, computed } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, output, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LLM_CONFIG_DATA, LLM_TRANSLATIONS, DEFAULT_LLM_TRANSLATIONS, LLMModelFieldComponent, LLMPriceFieldsComponent } from '@hcs/llm-angular-common';
@@ -9,6 +9,7 @@ export * from './responses-config.js';
 @Component({
   selector: 'hcs-openai-config',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CommonModule, FormsModule, LLMModelFieldComponent, LLMPriceFieldsComponent],
   template: `
     <div class="provider-fields">
@@ -34,9 +35,10 @@ export * from './responses-config.js';
                placeholder="sk-..." (ngModelChange)="modelField.dropServerModels(); configChanged.emit()">
       </div>
 
-      <hcs-llm-model-field #modelField [provider]="provider" (configChanged)="configChanged.emit()" />
+      <hcs-llm-model-field #modelField [provider]="provider" [(modelId)]="config.settings.modelId" (modelIdChange)="configChanged.emit()" />
 
-      <hcs-llm-price-fields (configChanged)="configChanged.emit()" />
+      <hcs-llm-price-fields [(inputPrice)]="config.settings.inputPrice" [(cacheInputPrice)]="config.settings.cacheInputPrice"
+                            [(outputPrice)]="config.settings.outputPrice" (configChanged)="configChanged.emit()" />
 
       <div class="advanced-divider">{{ i18n().settings.sampling }}</div>
       

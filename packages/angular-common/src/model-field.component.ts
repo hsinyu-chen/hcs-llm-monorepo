@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, model, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { LLMProvider } from '@hcs/llm-core';
 import { LLM_CONFIG_DATA, LLM_TRANSLATIONS } from './tokens.js';
@@ -8,10 +8,10 @@ import { DEFAULT_LLM_TRANSLATIONS } from './translations.js';
  * The model id of the profile, with a button that asks the server for its models and a menu to pick one from.
  * Nothing is sent until the button is pressed.
  */
-// Not OnPush: a form's preset writes the model id into the same settings object.
 @Component({
   selector: 'hcs-llm-model-field',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule],
   styles: [`
     :host { display: contents; }
@@ -24,8 +24,8 @@ import { DEFAULT_LLM_TRANSLATIONS } from './translations.js';
       <label for="llmModelId">{{ i18n().settings.modelId }}</label>
       <div class="model-field">
         <div class="input-with-action">
-          <input id="llmModelId" type="text" [(ngModel)]="config.settings.modelId"
-                 [placeholder]="provider().getDefaultModelId()" (ngModelChange)="configChanged.emit()">
+          <input id="llmModelId" type="text" [(ngModel)]="modelId"
+                 [placeholder]="provider().getDefaultModelId()">
           <button class="refresh-btn" (click)="listServerModels()" [disabled]="isListing()" [title]="i18n().settings.listModels" [attr.aria-label]="i18n().settings.listModels">
             {{ isListing() ? '...' : '🔄' }}
           </button>
@@ -38,7 +38,7 @@ import { DEFAULT_LLM_TRANSLATIONS } from './translations.js';
     @if (serverModels()?.length) {
       <div class="form-group">
         <label for="llmServerModels">{{ i18n().settings.serverModels }}</label>
-        <select id="llmServerModels" [ngModel]="listedModelId()" (ngModelChange)="useServerModel($event)">
+        <select id="llmServerModels" [ngModel]="listedModelId()" (ngModelChange)="modelId.set($event)">
           <option value="" disabled>{{ i18n().settings.chooseModel }}</option>
           @for (id of serverModels(); track $index) {
             <option [value]="id">{{ id }}</option>
@@ -49,9 +49,10 @@ import { DEFAULT_LLM_TRANSLATIONS } from './translations.js';
   `
 })
 export class LLMModelFieldComponent {
-  config = inject(LLM_CONFIG_DATA);
-  configChanged = output<void>();
+  /** The profile the server is asked with. */
+  private config = inject(LLM_CONFIG_DATA);
 
+  modelId = model.required<string | undefined>();
   provider = input.required<Required<Pick<LLMProvider, 'probe' | 'getDefaultModelId'>>>();
 
   private customTranslations = inject(LLM_TRANSLATIONS, { optional: true });
@@ -99,14 +100,8 @@ export class LLMModelFieldComponent {
     this.serverModels.set(null);
   }
 
-  /** Read on every check, since the form writes the profile's settings in place. */
-  listedModelId(): string {
-    const id = this.config.settings.modelId;
+  listedModelId = computed(() => {
+    const id = this.modelId();
     return id && this.serverModels()?.includes(id) ? id : '';
-  }
-
-  useServerModel(id: string) {
-    this.config.settings.modelId = id;
-    this.configChanged.emit();
-  }
+  });
 }

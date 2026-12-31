@@ -10,6 +10,7 @@ import {
     LLMPart,
     LLMStreamChunk,
     LLMTokenCandidate,
+    LLMUsageMetadata,
     LLMModelDefinition,
     LLMCacheInfo,
     LLMProbeResult,
@@ -58,6 +59,25 @@ interface LlamaChatChunk extends ChatCompletionChunk {
         predicted_per_second?: number;
     };
     prompt_progress?: { total: number; cache: number; processed: number; time_ms: number };
+}
+
+/** What an event of the stream says of the request so far; undefined when it says nothing. */
+function usageOf({ usage, timings, prompt_progress: progress }: LlamaChatChunk): LLMUsageMetadata | undefined {
+    if (!usage && !timings && !progress) return undefined;
+    const promptRead = timings?.prompt_n !== undefined ? timings.prompt_n + (timings.cache_n || 0) : undefined;
+    return {
+        // While the server reads the prompt, `timings` counts only what it has read.
+        prompt: (progress?.total ?? promptRead ?? usage?.prompt_tokens) || 0,
+        candidates: (timings?.predicted_n ?? usage?.completion_tokens) || 0,
+        cached: (timings?.cache_n ?? usage?.prompt_tokens_details?.cached_tokens ?? progress?.cache) || 0,
+        // `processed` includes the tokens from the cache, which take no time.
+        promptSpeed: timings?.prompt_per_second ?? (progress?.time_ms ? ((progress.processed - progress.cache) / (progress.time_ms / 1000)) : undefined),
+        completionSpeed: timings?.predicted_per_second,
+        promptProgress: progress && progress.total > 0 ? (progress.processed / progress.total) : undefined,
+        promptTotal: progress?.total,
+        promptProcessed: progress?.processed,
+        promptCache: progress?.cache
+    };
 }
 
 /** One way to ask the server for a number of tokens. */
@@ -523,6 +543,7 @@ export class LlamaCppProvider implements LLMProvider {
             stream: true,
             stream_options: { include_usage: true },
             return_progress: true,
+            timings_per_token: true,
             n_keep: n_keep,
             ...(c.maxOutputTokens != null ? { max_tokens: c.maxOutputTokens } : {}),
             ...(tools ? { tools } : {}),
@@ -549,48 +570,33 @@ export class LlamaCppProvider implements LLMProvider {
         for await (const data of readSseJson<LlamaChatChunk>(response.body)) {
             const delta = data.choices?.[0]?.delta;
             const finishReason = data.choices?.[0]?.finish_reason;
-            if (delta?.content) yield { text: delta.content };
-            if (delta?.reasoning_content) yield { text: delta.reasoning_content, thought: true };
+            const chunks: LLMStreamChunk[] = [];
+            if (delta?.content) chunks.push({ text: delta.content });
+            if (delta?.reasoning_content) chunks.push({ text: delta.reasoning_content, thought: true });
 
             if (Array.isArray(delta?.tool_calls)) {
                 for (const tc of delta.tool_calls) {
                     const functionCallDelta = addToolCallPiece(toolCallAcc, tc);
-                    if (functionCallDelta) yield { functionCallDelta };
+                    if (functionCallDelta) chunks.push({ functionCallDelta });
                 }
             }
 
             if (finishReason === 'tool_calls' || (finishReason && Object.keys(toolCallAcc).length > 0)) {
                 for (const acc of Object.values(toolCallAcc)) {
-                    yield { functionCall: this.finalizeToolCall(acc) };
+                    chunks.push({ functionCall: this.finalizeToolCall(acc) });
                 }
                 for (const k of Object.keys(toolCallAcc)) delete toolCallAcc[k as unknown as number];
             }
 
             if (finishReason && !finished) {
                 finished = true;
-                yield { finishReason };
+                chunks.push({ finishReason });
             }
 
-            if (data.usage || data.timings || data.prompt_progress) {
-                const usage = data.usage;
-                const timings = data.timings;
-                const progress = data.prompt_progress;
-                yield {
-                    usageMetadata: {
-                        prompt: (timings?.prompt_n !== undefined
-                            ? (timings.prompt_n + (timings.cache_n || 0))
-                            : (usage?.prompt_tokens ?? progress?.total)) || 0,
-                        candidates: (timings?.predicted_n ?? usage?.completion_tokens) || 0,
-                        cached: (timings?.cache_n ?? usage?.prompt_tokens_details?.cached_tokens ?? progress?.cache) || 0,
-                        promptSpeed: timings?.prompt_per_second ?? (progress?.time_ms ? (progress.processed / (progress.time_ms / 1000)) : undefined),
-                        completionSpeed: timings?.predicted_per_second,
-                        promptProgress: progress && progress.total > 0 ? (progress.processed / progress.total) : undefined,
-                        promptTotal: progress?.total,
-                        promptProcessed: progress?.processed,
-                        promptCache: progress?.cache
-                    }
-                };
-            }
+            const usageMetadata = usageOf(data);
+            // On the event's last chunk, not on one of its own: every token has a usage, and a consumer works once per chunk.
+            if (usageMetadata) chunks.push({ ...chunks.pop(), usageMetadata });
+            for (const chunk of chunks) yield chunk;
         }
 
         // Flush any remaining tool_calls if the stream ended without a finish_reason event.

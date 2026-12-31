@@ -7,6 +7,7 @@ const USER_HELLO = [{ role: 'user', parts: [{ text: 'Hello' }] }];
 let originalFetch;
 let events;
 let sentMessages;
+let sentBody;
 
 beforeEach(() => {
     originalFetch = globalThis.fetch;
@@ -14,7 +15,8 @@ beforeEach(() => {
         const url = String(input);
         if (url.endsWith('/props')) return Response.json({});
         if (!url.endsWith('/chat/completions')) throw new Error(`Unexpected fetch: ${url}`);
-        sentMessages = JSON.parse(init.body).messages;
+        sentBody = JSON.parse(init.body);
+        sentMessages = sentBody.messages;
         const body = events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n';
         return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
     };
@@ -126,6 +128,50 @@ describe('LlamaCppProvider stream', () => {
         events = [toolCalls({ index: 0, id: 'a', function: { name: 'look', arguments: '{"at"' } }), SERVER_ERROR];
         await assert.rejects(async () => { for await (const chunk of start()) seen.push(chunk); }, SERVER_ERROR_THROWN);
         assert.deepEqual(seen, [delta(0, 'look', '{"at"')]);
+    });
+});
+
+/** The `timings` of llama-server: `read` tokens of the prompt read so far, `cached` of them not counted; `written` tokens of the answer. */
+const timings = ({ read, cached = 0, readSpeed, written = 0, speed = 0 }) => ({ cache_n: cached, prompt_n: read, prompt_per_second: readSpeed, predicted_n: written, predicted_per_second: speed });
+const reading = (processed, cache, time_ms, total = 1000) => ({ total, cache, processed, time_ms });
+const pickUsage = ({ usageMetadata: { prompt, candidates, cached, promptSpeed, completionSpeed } }) => ({ prompt, candidates, cached, promptSpeed, completionSpeed });
+
+describe('LlamaCppProvider usage while it streams', () => {
+    it('asks for the timings of every token', async () => {
+        await generate([finish('stop')]);
+        assert.equal(sentBody.timings_per_token, true);
+    });
+
+    it('puts the usage so far on the chunk of each token, without a chunk of its own', async () => {
+        const chunks = await generate([
+            { ...choice({ reasoning_content: 'Hm' }), timings: timings({ read: 400, cached: 600, readSpeed: 300, written: 1 }) },
+            { ...choice({ content: 'Hi' }), timings: timings({ read: 400, cached: 600, readSpeed: 300, written: 2, speed: 25 }) },
+            finish('stop'),
+            { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 3 }, timings: timings({ read: 400, cached: 600, readSpeed: 300, written: 3, speed: 24 }) }
+        ]);
+        assert.deepEqual(chunks.map(({ usageMetadata, ...rest }) => rest), [{ text: 'Hm', thought: true }, { text: 'Hi' }, { finishReason: 'stop' }, {}]);
+        const usage = { prompt: 1000, cached: 600, promptSpeed: 300 };
+        assert.deepEqual(chunks.filter(c => c.usageMetadata).map(pickUsage), [
+            { ...usage, candidates: 1, completionSpeed: 0 },
+            { ...usage, candidates: 2, completionSpeed: 25 },
+            { ...usage, candidates: 3, completionSpeed: 24 }
+        ]);
+    });
+
+    it('puts the usage on the last chunk of an event that gives several', async () => {
+        const chunks = await generate([{ ...choice({ content: 'Hi' }, 'stop'), timings: timings({ read: 3, readSpeed: 300, written: 1 }) }]);
+        assert.deepEqual(chunks.map(c => [c.text, c.finishReason, c.usageMetadata?.candidates]), [['Hi', undefined, undefined], [undefined, 'stop', 1]]);
+    });
+
+    it('gives the length of the whole prompt while the server reads it', async () => {
+        const [chunk] = await generate([{ ...choice({}), prompt_progress: reading(700, 600, 500), timings: timings({ read: 100, cached: 600, readSpeed: 200 }) }]);
+        assert.deepEqual(pickUsage(chunk), { prompt: 1000, candidates: 0, cached: 600, promptSpeed: 200, completionSpeed: 0 });
+        assert.equal(chunk.usageMetadata.promptProgress, 0.7);
+    });
+
+    it('works out the reading speed without the cached tokens when the server sends no timings', async () => {
+        const [chunk] = await generate([{ ...choice({}), prompt_progress: reading(700, 600, 500) }]);
+        assert.deepEqual(pickUsage(chunk), { prompt: 1000, candidates: 0, cached: 600, promptSpeed: 200, completionSpeed: undefined });
     });
 });
 

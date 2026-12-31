@@ -173,6 +173,18 @@ describe('LlamaCppProvider usage while it streams', () => {
         const [chunk] = await generate([{ ...choice({}), prompt_progress: reading(700, 600, 500) }]);
         assert.deepEqual(pickUsage(chunk), { prompt: 1000, candidates: 0, cached: 600, promptSpeed: 200, completionSpeed: undefined });
     });
+
+    it('tells no reading speed until the server has read for a while, and that of a short prompt with its first token', async () => {
+        const chunks = await generate([
+            { ...choice({}), prompt_progress: reading(0, 0, 0), timings: timings({ read: 0, readSpeed: 0 }) },
+            { ...choice({}), prompt_progress: reading(140, 0, 12), timings: timings({ read: 140, readSpeed: 11209 }) },
+            { ...choice({}), prompt_progress: reading(700, 600, 12) },
+            { ...choice({}), prompt_progress: reading(1000, 0, 4905), timings: timings({ read: 1000, readSpeed: 204 }) },
+            { ...choice({ content: 'Hi' }), timings: timings({ read: 20, readSpeed: 400, written: 1 }) }
+        ]);
+        assert.deepEqual(chunks.map(c => c.usageMetadata.promptSpeed), [undefined, undefined, undefined, 204, 400]);
+        assert.deepEqual(chunks.map(c => c.usageMetadata.promptProgress), [0, 0.14, 0.7, 1, undefined]);
+    });
 });
 
 describe('LlamaCppProvider history', () => {

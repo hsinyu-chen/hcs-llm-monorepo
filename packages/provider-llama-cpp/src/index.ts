@@ -61,8 +61,20 @@ interface LlamaChatChunk extends ChatCompletionChunk {
     prompt_progress?: { total: number; cache: number; processed: number; time_ms: number };
 }
 
+/** For how long the server has to have read before there is a speed to tell: its first count is of a few tokens in as many milliseconds. */
+const MIN_READING_MS = 250;
+
+/** How many tokens of the prompt the server reads in a second; undefined where it does not say, or cannot know yet. */
+function readingSpeed({ timings, prompt_progress: progress }: LlamaChatChunk): number | undefined {
+    if (!progress) return timings?.prompt_per_second;
+    if (progress.time_ms < MIN_READING_MS) return undefined;
+    // `processed` includes the tokens from the cache, which take no time.
+    return timings?.prompt_per_second ?? (progress.processed - progress.cache) / (progress.time_ms / 1000);
+}
+
 /** What an event of the stream says of the request so far; undefined when it says nothing. */
-function usageOf({ usage, timings, prompt_progress: progress }: LlamaChatChunk): LLMUsageMetadata | undefined {
+function usageOf(chunk: LlamaChatChunk): LLMUsageMetadata | undefined {
+    const { usage, timings, prompt_progress: progress } = chunk;
     if (!usage && !timings && !progress) return undefined;
     const promptRead = timings?.prompt_n !== undefined ? timings.prompt_n + (timings.cache_n || 0) : undefined;
     return {
@@ -70,8 +82,7 @@ function usageOf({ usage, timings, prompt_progress: progress }: LlamaChatChunk):
         prompt: (progress?.total ?? promptRead ?? usage?.prompt_tokens) || 0,
         candidates: (timings?.predicted_n ?? usage?.completion_tokens) || 0,
         cached: (timings?.cache_n ?? usage?.prompt_tokens_details?.cached_tokens ?? progress?.cache) || 0,
-        // `processed` includes the tokens from the cache, which take no time.
-        promptSpeed: timings?.prompt_per_second ?? (progress?.time_ms ? ((progress.processed - progress.cache) / (progress.time_ms / 1000)) : undefined),
+        promptSpeed: readingSpeed(chunk),
         completionSpeed: timings?.predicted_per_second,
         promptProgress: progress && progress.total > 0 ? (progress.processed / progress.total) : undefined,
         promptTotal: progress?.total,
